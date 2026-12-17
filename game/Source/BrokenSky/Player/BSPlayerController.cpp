@@ -33,6 +33,8 @@
 #include "BSCombatSubsystem.h"
 #include "BSUISubsystem.h"
 #include "BSKeyMap.h"
+#include "BSMoveSubsystem.h"
+#include "BSEffectsSubsystem.h"
 #include "BSText.h"
 #include "BrokenSky.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -469,6 +471,7 @@ void ABSPlayerController::PlayerTick(float DeltaTime)
 	ACharacter* Hero = Body ? Cast<ACharacter>(Owned) : nullptr;
 	if (!Hero)
 	{
+		EndWalkOrder(TEXT("stop: he has no hero"));
 		return;
 	}
 
@@ -484,6 +487,7 @@ void ABSPlayerController::PlayerTick(float DeltaTime)
 	if (UBSSpyglassSubsystem* Glass = UBSSpyglassSubsystem::Get(this); Glass && Glass->IsOpen())
 	{
 		Glass->TickLook(*this, DeltaTime);
+		EndWalkOrder(TEXT("glass: he looks through the spyglass"));
 		bAutoRun = false;
 		DriveSecondsLeft = 0.f;
 		Body->MoveByFacing(0.f, 0.f);
@@ -493,6 +497,7 @@ void ABSPlayerController::PlayerTick(float DeltaTime)
 	// A dead hero lies still: the mouse still turns the camera, but no key and no mouse button moves or turns the body.
 	if (const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero); Unit && Unit->IsDead())
 	{
+		EndWalkOrder(TEXT("dead"));
 		bAutoRun = false;
 		DriveSecondsLeft = 0.f;   // a test's drive ends with the hero, it does not wait for it to stand up
 		return;
@@ -538,13 +543,39 @@ void ABSPlayerController::PlayerTick(float DeltaTime)
 		Turn += DriveTurn;
 	}
 
+	// A walk order (click to move) is his own input like the keys', and any hand on him ends it: a movement or turn
+	// key, auto-run, both buttons, the right button, a test's drive, a seat. Else it gives this frame's step, and
+	// below, after the camera's own steering, the heading he turns to at the keys' rate.
+	float OrderYaw = 0.f;
+	bool bOrderTurns = false;
+	if (bWalkOrder)
+	{
+		if (Forward != 0.f || Right != 0.f || Turn != 0.f || bRightMouse || PlayCamera.IsSteering())
+		{
+			EndWalkOrder(TEXT("hand: a key, a button or a drive moves him"));
+		}
+		else if (Body->IsSeatLocked())
+		{
+			EndWalkOrder(TEXT("seat"));
+		}
+		else
+		{
+			bOrderTurns = TickWalkOrder(*Hero, *Body, DeltaTime, Forward, OrderYaw);
+		}
+	}
+
 	// His facing (the right button steers, else the turn keys) and the camera's slow return behind a hero who moves.
 	PlayCamera.TickSteer(*this, *Hero, *Body, Forward, Right, Turn, DeltaTime);
+
+	if (bOrderTurns)
+	{
+		Body->SetFacingYaw(FMath::FixedTurn(Body->GetFacingYaw(), OrderYaw, KeyTurnRate * Body->GetTurnRateShare() * DeltaTime));
+	}
 
 	// No hand on him (no key moves or turns him, the right button is up): he turns to the foe his attack is on, at the
 	// keys' own rate, so one who has run round his foe and stops does not strike it with his back to it (task
 	// combat-001; UBSCombatSettings::bPlayerTurnsToFoe). The camera stays where it is; any key has him again at once.
-	if (Forward == 0.f && Right == 0.f && Turn == 0.f && !bRightMouse && !PlayCamera.IsSteering() && !Body->IsSeatLocked())
+	if (Forward == 0.f && Right == 0.f && Turn == 0.f && !bRightMouse && !PlayCamera.IsSteering() && !Body->IsSeatLocked() && !bWalkOrder)
 	{
 		const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero);
 		if (const UBSCombatComponent* Foe = Unit ? Unit->GetFoeToFace() : nullptr)
@@ -615,6 +646,280 @@ void ABSPlayerController::BSStop()
 {
 	DriveSecondsLeft = 0.f;
 	bAutoRun = false;
+	EndWalkOrder(TEXT("stop"));
+}
+
+// ---------------------------------------------------------------------------------------------- click to move
+
+bool ABSPlayerController::OrderWalkAtScreen(float X, float Y)
+{
+	if (!UBSKeyMap::IsClickToMove())
+	{
+		return false;
+	}
+	const UWorld* World = GetWorld();
+	const ACharacter* Hero = IBSHeroPawn::CharacterOf(GetPawn());
+	FVector Origin;
+	FVector Direction;
+	FHitResult Hit;
+	const FCollisionQueryParams Params(TEXT("BSWalkOrderClick"), false, Hero);
+	if (!World || !Hero || !DeprojectScreenPositionToWorld(X, Y, Origin, Direction)
+		|| !World->LineTraceSingleByObjectType(Hit, Origin, Origin + Direction * 20000.0, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	{
+		WalkRefused = TEXT("sky: no ground under the click");
+		UE_LOG(LogBrokenSky, Display, TEXT("Walk order: refused at %.0f %.0f (%s)"), X, Y, *WalkRefused);
+		return false;
+	}
+	// A wall, a roof's side, a cliff's face: nowhere to stand. The hero's own rule for a floor.
+	if (Hit.ImpactNormal.Z < Hero->GetCharacterMovement()->GetWalkableFloorZ())
+	{
+		WalkRefused = FString::Printf(TEXT("steep: the place clicked leans %.0f degrees"), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Hit.ImpactNormal.Z, -1.0, 1.0))));
+		UE_LOG(LogBrokenSky, Display, TEXT("Walk order: refused at %.0f %.0f (%s)"), X, Y, *WalkRefused);
+		return false;
+	}
+	return OrderWalkTo(Hit.ImpactPoint);
+}
+
+bool ABSPlayerController::OrderWalkTo(const FVector& Point, FString* OutWhy)
+{
+	const UWorld* World = GetWorld();
+	ACharacter* Hero = IBSHeroPawn::CharacterOf(GetPawn());
+	const IBSHeroPawn* Body = Cast<IBSHeroPawn>(Hero);
+	FString Why;
+	FVector Goal = Point;
+	if (!World || !Hero || !Body)
+	{
+		Why = TEXT("state: the player has no hero");
+	}
+	else
+	{
+		const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero);
+		const UBSGlideComponent* Glide = Hero->FindComponentByClass<UBSGlideComponent>();
+		const UBSSwimComponent* Swim = Hero->FindComponentByClass<UBSSwimComponent>();
+		const UBSSpyglassSubsystem* Glass = UBSSpyglassSubsystem::Get(this);
+		const UBSMoveSubsystem* Move = UBSMoveSubsystem::Get(this);
+		const FVector Feet = Hero->GetActorLocation() - FVector(0.0, 0.0, Hero->GetSimpleCollisionHalfHeight());
+		const double Distance = FVector::Dist2D(Feet, Point);
+		if (Unit && Unit->IsDead())
+		{
+			Why = TEXT("state: he is dead");
+		}
+		else if (Body->IsSeatLocked())
+		{
+			Why = TEXT("state: he sits");
+		}
+		else if (Glass && Glass->IsOpen())
+		{
+			Why = TEXT("state: he looks through the spyglass");
+		}
+		else if ((Glide && Glide->IsGliding()) || (Swim && Swim->IsSwimming()) || Hero->GetCharacterMovement()->IsFalling())
+		{
+			Why = TEXT("state: he glides, swims or is in the air");
+		}
+		else if (Distance > WalkOrderReach)
+		{
+			Why = FString::Printf(TEXT("far: %.0f cm away, %.0f at most"), Distance, WalkOrderReach);
+		}
+		else if (Distance <= WalkOrderArrive)
+		{
+			Why = TEXT("there: he stands on the point");
+		}
+		else if (Move && (Move->IsDeepAt(Point) || Move->IsDeepBetween(Feet, Point)))
+		{
+			Why = TEXT("water: deep water at the point or on the way");
+		}
+		else
+		{
+			// The ground along the straight line, every half metre from his feet: each step's ground is looked for from a
+			// stride over the last one down to the allowed fall under it. No ground there is a drop (a cliff, the rift, a
+			// bridge's side) and no order; a rise too high to find is a wall's top and the same. What stands in the way
+			// lower than that (a fence, a cart) is not seen here: he stops at it (TickWalkOrder).
+			const FCollisionQueryParams Params(TEXT("BSWalkOrderGround"), false, Hero);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Distance / 50.0));
+			double GroundZ = Feet.Z;
+			for (int32 Step = 1; Step <= Steps && Why.IsEmpty(); ++Step)
+			{
+				const FVector2D At = FMath::Lerp(FVector2D(Feet), FVector2D(Point), static_cast<double>(Step) / Steps);
+				FHitResult Ground;
+				if (World->LineTraceSingleByObjectType(Ground, FVector(At, GroundZ + 120.0), FVector(At, GroundZ - WalkOrderDrop), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+				{
+					GroundZ = Ground.ImpactPoint.Z;
+				}
+				else
+				{
+					Why = FString::Printf(TEXT("drop: no ground %.0f cm along the way"), Distance * Step / Steps);
+				}
+			}
+			if (Why.IsEmpty() && FMath::Abs(GroundZ - Point.Z) > 150.0)
+			{
+				Why = FString::Printf(TEXT("level: the point is %.0f cm off the ground he would walk"), Point.Z - GroundZ);
+			}
+			Goal.Z = GroundZ;
+		}
+	}
+	if (!Why.IsEmpty())
+	{
+		WalkRefused = Why;
+		if (OutWhy)
+		{
+			*OutWhy = Why;
+		}
+		UE_LOG(LogBrokenSky, Display, TEXT("Walk order: refused to x=%.0f y=%.0f z=%.0f (%s)"), Point.X, Point.Y, Point.Z, *Why);
+		return false;
+	}
+
+	EndWalkOrder(TEXT("order: a new one"));
+	bWalkOrder = true;
+	bAutoRun = false;
+	WalkTo = Goal;
+	WalkStuckSeconds = 0.f;
+	WalkNearest = FVector::Dist2D(Hero->GetActorLocation(), Goal);
+	WalkRefused.Reset();
+	WalkEnded.Reset();
+	++WalkOrdersGiven;
+	if (UBSEffectsSubsystem* Effects = WalkOrderMarkRow.IsNone() ? nullptr : UBSEffectsSubsystem::Get(this))
+	{
+		Effects->PlayAt(WalkOrderMarkRow, Goal, 1.f);
+	}
+	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: to x=%.0f y=%.0f z=%.0f, %.0f cm away (order %d)"), Goal.X, Goal.Y, Goal.Z, WalkNearest, WalkOrdersGiven);
+	return true;
+}
+
+void ABSPlayerController::EndWalkOrder(const TCHAR* Why)
+{
+	if (!bWalkOrder)
+	{
+		return;
+	}
+	bWalkOrder = false;
+	WalkEnded = Why;
+	const APawn* Hero = GetPawn();
+	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: ended (%s), the hero %.0f cm from its point"), Why, Hero ? FVector::Dist2D(Hero->GetActorLocation(), WalkTo) : -1.0);
+}
+
+bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, float DeltaTime, float& OutForward, float& OutYaw)
+{
+	const UBSGlideComponent* Glide = Hero.FindComponentByClass<UBSGlideComponent>();
+	const UBSSwimComponent* Swim = Hero.FindComponentByClass<UBSSwimComponent>();
+	if (Glide && Glide->IsGliding())
+	{
+		EndWalkOrder(TEXT("wing"));
+		return false;
+	}
+	if (Swim && Swim->IsSwimming())
+	{
+		EndWalkOrder(TEXT("water"));
+		return false;
+	}
+	const FVector At = Hero.GetActorLocation();
+	const FVector2D To(WalkTo.X - At.X, WalkTo.Y - At.Y);
+	const double Left = To.Size();
+	const double Speed = Hero.GetVelocity().Size2D();
+	// There: within the arrival's reach, more at speed (a mount at a gallop stops over a longer way).
+	if (Left <= FMath::Max(static_cast<double>(WalkOrderArrive), Speed * 0.1))
+	{
+		EndWalkOrder(TEXT("arrived"));
+		return false;
+	}
+	// Plainly further off than he has been: something carried him away, or he went past.
+	if (Left > WalkNearest + 150.0)
+	{
+		EndWalkOrder(TEXT("way: he is further from the point than he was"));
+		return false;
+	}
+	WalkNearest = FMath::Min(WalkNearest, Left);
+
+	// He turns where he stands until he faces the point, then walks: a body that turned as it walked would go round a
+	// near point in a circle (a mount turns slowly), and off the straight line the order was judged along.
+	OutYaw = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
+	const bool bWalks = FMath::Abs(FMath::FindDeltaAngleDegrees(Body.GetFacingYaw(), OutYaw)) <= WalkOrderFacing;
+
+	// Something in his way (a wall, a fence, a cart; stage 1 goes round nothing): he walks and hardly moves. A turn that
+	// never ends (a body that cannot turn now) is given eight times as long.
+	const bool bSlow = !bWalks || (Speed < WalkOrderStuckShare * Body.GetTopSpeed() && !Hero.GetCharacterMovement()->IsFalling());
+	WalkStuckSeconds = bSlow ? WalkStuckSeconds + DeltaTime * (bWalks ? 1.f : 0.125f) : 0.f;
+	if (WalkStuckSeconds > WalkOrderStuckSeconds)
+	{
+		EndWalkOrder(TEXT("way: something is in his way"));
+		return false;
+	}
+	OutForward = bWalks ? 1.f : 0.f;
+	return true;
+}
+
+void ABSPlayerController::BSClickToMove(int32 On)
+{
+	UBSKeyMap::SetClickToMove(On != 0);
+	UE_LOG(LogBrokenSky, Display, TEXT("BSClickToMove: %s"), UBSKeyMap::IsClickToMove() ? TEXT("on") : TEXT("off"));
+}
+
+void ABSPlayerController::BSWalkTo(float X, float Y, float Z)
+{
+	FString Why;
+	if (OrderWalkTo(FVector(X, Y, Z), &Why))
+	{
+		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkTo %.0f %.0f %.0f: yes"), X, Y, Z);
+	}
+	else
+	{
+		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkTo %.0f %.0f %.0f: refused (%s)"), X, Y, Z, *Why);
+	}
+}
+
+void ABSPlayerController::BSWalkExpect(const FString& What, const FString& Value)
+{
+	// The first word of a reason ("way: something is in his way" is "way").
+	auto FirstWord = [](const FString& Text)
+	{
+		FString Word = Text;
+		int32 End = INDEX_NONE;
+		if (Word.FindChar(TEXT(':'), End))
+		{
+			Word.LeftInline(End);
+		}
+		return Word;
+	};
+	const APawn* Hero = GetPawn();
+	bool bOk = false;
+	FString Is;
+	if (What == TEXT("order"))
+	{
+		bOk = bWalkOrder == (FCString::Atoi(*Value) != 0);
+		Is = bWalkOrder ? FString(TEXT("an order is on")) : FString::Printf(TEXT("no order is on (the last ended: %s)"), WalkEnded.IsEmpty() ? TEXT("none yet") : *WalkEnded);
+	}
+	else if (What == TEXT("given"))
+	{
+		bOk = WalkOrdersGiven == FCString::Atoi(*Value);
+		Is = FString::Printf(TEXT("%d orders were given"), WalkOrdersGiven);
+	}
+	else if (What == TEXT("ended"))
+	{
+		bOk = !bWalkOrder && FirstWord(WalkEnded) == Value;
+		Is = bWalkOrder ? FString(TEXT("the order is still on")) : FString::Printf(TEXT("the last order ended: %s"), WalkEnded.IsEmpty() ? TEXT("none yet") : *WalkEnded);
+	}
+	else if (What == TEXT("near"))
+	{
+		const double Off = Hero ? FVector::Dist2D(Hero->GetActorLocation(), WalkTo) : -1.0;
+		bOk = Hero && WalkOrdersGiven > 0 && Off <= FCString::Atod(*Value);
+		Is = FString::Printf(TEXT("the hero is %.0f cm from the last order's point (%d orders given)"), Off, WalkOrdersGiven);
+	}
+	else if (What == TEXT("refused"))
+	{
+		bOk = FirstWord(WalkRefused) == Value;
+		Is = FString::Printf(TEXT("the last order asked for was %s"), WalkRefused.IsEmpty() ? TEXT("given, or none was asked for") : *(TEXT("refused: ") + WalkRefused));
+	}
+	else
+	{
+		Is = TEXT("the check is not known (order, given, ended, near, refused)");
+	}
+	if (bOk)
+	{
+		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkExpect %s %s: yes, %s"), *What, *Value, *Is);
+	}
+	else
+	{
+		UE_LOG(LogBrokenSky, Error, TEXT("BSWalkExpect %s %s: NO, %s"), *What, *Value, *Is);
+	}
 }
 
 void ABSPlayerController::BSJump()

@@ -309,6 +309,7 @@ void UBSKeyMap::Initialize(FSubsystemCollectionBase& Collection)
 		Settings->Keys.Reset();
 		Settings->MouseSpeed = 1.f;
 		Settings->bInvertMouseY = false;
+		Settings->bClickToMove = false;
 		UE_LOG(LogBrokenSky, Display, TEXT("BSKeys: a test: the keys as the game ships them, nothing saved (-BSUserSettings uses what is saved)"));
 	}
 	LoadKeys();
@@ -911,6 +912,21 @@ void UBSKeyMap::SetMouseYInverted(bool bInverted)
 {
 	UBSKeyUserSettings* Settings = UBSKeyUserSettings::Get();
 	Settings->bInvertMouseY = bInverted;
+	if (bRemember)
+	{
+		Settings->SaveConfig();
+	}
+}
+
+bool UBSKeyMap::IsClickToMove()
+{
+	return UBSKeyUserSettings::Get()->bClickToMove;
+}
+
+void UBSKeyMap::SetClickToMove(bool bOn)
+{
+	UBSKeyUserSettings* Settings = UBSKeyUserSettings::Get();
+	Settings->bClickToMove = bOn;
 	if (bRemember)
 	{
 		Settings->SaveConfig();

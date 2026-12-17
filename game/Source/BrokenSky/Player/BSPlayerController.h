@@ -26,6 +26,12 @@ class ABSHeroCharacter;
  *   Num Lock         auto-run on and off
  *   H                get on the default mount, or off it
  *
+ * Click to move (the Controls tab's switch, off as the game is made): a left click on open ground gives a walk order.
+ * The hero turns to the point and walks to it in a straight line (stage 1: nothing goes round a thing in the way). The
+ * order is refused for a point too far, too steep, across deep water or over a drop, and it ends where he arrives, at
+ * anything in his way, and at any hand on him: a movement key, the right button's steering, a seat, the wing, the water.
+ * It is his own input like the keys': the server hears nothing new (OrderWalkAtScreen, OrderWalkTo, EndWalkOrder).
+ *
  * The pointer is shown while no mouse button is held, so the interface can be clicked.
  * For tests the same intent can be set from the console: `BSDrive`, `BSLook`, `BSStop` (BSCheats below).
  */
@@ -80,6 +86,65 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls")
 	float MaxCameraPitch = 55.f;
+
+	// ---- Click to move: the walk order
+
+	/** The farthest a walk order goes from the hero, centimetres. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkOrderReach = 4000.f;
+
+	/** He has arrived within this of the point (more at speed: a tenth of a second of his way). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkOrderArrive = 40.f;
+
+	/** He walks once he faces the point within this many degrees; before that he turns where he stands. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "1", ClampMax = "90"))
+	float WalkOrderFacing = 35.f;
+
+	/** The ground along the order's line may fall at most this much over half a metre; more is a drop and no order. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkOrderDrop = 150.f;
+
+	/** Slower than this share of his top speed for WalkOrderStuckSeconds while he walks: something is in his way. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0", ClampMax = "1"))
+	float WalkOrderStuckShare = 0.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkOrderStuckSeconds = 0.75f;
+
+	/** The effect played once at the point of an order that was given (Data/effects.json); None: nothing is shown. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move")
+	FName WalkOrderMarkRow = TEXT("glide_land");
+
+	// IBSPlayerKeys: with "Click to move" on, the ground under this point of the picture is where he walks to.
+	virtual bool OrderWalkAtScreen(float X, float Y) override;
+
+	/** Walk to this point of the world, whatever the switch says. False, with the reason, when the order is refused. */
+	bool OrderWalkTo(const FVector& Point, FString* OutWhy = nullptr);
+
+	/** The order is over; Why is a word for the log and for the tests. Nothing happens when there is none. */
+	void EndWalkOrder(const TCHAR* Why);
+
+	bool HasWalkOrder() const { return bWalkOrder; }
+
+	/** Test: the player's "Click to move" on (1) or off (0); a test saves nothing. */
+	UFUNCTION(Exec)
+	void BSClickToMove(int32 On = 1);
+
+	/** Test: a walk order to a point of the world, as a click on that ground gives it. Logs yes, or why it was refused. */
+	UFUNCTION(Exec)
+	void BSWalkTo(float X, float Y, float Z);
+
+	/**
+	 * Test: a check of the walk orders. Yes, or an Error line "NO, ...".
+	 *   order <0|1>        an order is on now (1) or none is (0)
+	 *   given <n>          exactly n orders were given since the game began
+	 *   ended <word>       the last order ended with this reason's first word (arrived, hand, way, drive, seat, wing, water, dead, glass, stop, order)
+	 *   near <cm>          the hero stands within this of the last order's point
+	 *   refused <word>     the last order asked for was refused with this reason's first word (far, steep, sky, water, drop, level, there, state, off)
+	 */
+	UFUNCTION(Exec)
+	void BSWalkExpect(const FString& What, const FString& Value);
 
 	/** Piece L: a public build answers none of this controller's own Exec words (BSTest, BSTeleport, BSSlomo and the rest). */
 	virtual bool ProcessConsoleExec(const TCHAR* Cmd, FOutputDevice& Ar, UObject* Executor) override;
@@ -241,6 +306,19 @@ private:
 	TWeakObjectPtr<UBSInventoryComponent> BoundBag;
 
 	bool bAutoRun = false;
+
+	// The walk order (click to move).
+	/** This frame of an order: false when it ended. Else OutForward is his step and OutYaw the heading he turns to. */
+	bool TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, float DeltaTime, float& OutForward, float& OutYaw);
+	bool bWalkOrder = false;
+	FVector WalkTo = FVector::ZeroVector;
+	float WalkStuckSeconds = 0.f;
+	/** The nearest he has been to the point: an order ends when he is plainly past it. */
+	double WalkNearest = 0.0;
+	int32 WalkOrdersGiven = 0;
+	/** Why the last order ended, and why the last one asked for was refused (empty: it was given). */
+	FString WalkEnded;
+	FString WalkRefused;
 
 	void TickTestScript(float DeltaTime);
 	/** Whether a hold keeps back a line due at StepTime, or any hold (bEveryHold: the script's last line); holds that

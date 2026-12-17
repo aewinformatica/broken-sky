@@ -7,6 +7,7 @@
 #include "BSDemonSubsystem.h"
 #include "BSNpcCharacter.h"
 #include "BSNpcSubsystem.h"
+#include "BSPlayerKeys.h"
 #include "BSQuestSubsystem.h"
 #include "BSRuneSubsystem.h"
 #include "BSTravelSubsystem.h"
@@ -114,9 +115,10 @@ bool UBSUISubsystem::ClickPrompt()
 	return true;
 }
 
-void UBSUISubsystem::NoteWorldClick(float X, float Y, bool bPerson)
+void UBSUISubsystem::NoteWorldClick(float X, float Y, bool bPerson, bool bWalkOnly)
 {
 	bClickPending = false;
+	bClickWalkOnly = bWalkOnly;
 	if (Model.bTitle || bPerson)
 	{
 		return;   // a person under the click is the target already (and a thing chosen before is forgotten)
@@ -132,6 +134,10 @@ void UBSUISubsystem::NoteWorldClick(float X, float Y, bool bPerson)
 	int32 Point = 0;
 	if (Quests && Quests->FindThingAtScreen(X, Y, ThingId, Point))
 	{
+		if (bWalkOnly)
+		{
+			return;   // no people stand in this level: the click chooses nothing, and is no walk order over a thing
+		}
 		// A thing of a quest under the click: F uses it while it is in reach, and the prompt says so at once.
 		ChosenThing = ThingId;
 		ChosenPoint = Point;
@@ -146,15 +152,16 @@ void UBSUISubsystem::NoteWorldClick(float X, float Y, bool bPerson)
 	// took a unit is asked in the next frame (UpdateTargetKeeping).
 	bClickPending = true;
 	ClickFrame = GFrameCounter;
+	ClickAt = FVector2f(X, Y);
 }
 
 void UBSUISubsystem::UpdateTargetKeeping()
 {
 	// Where the prompt stands, in the viewport's own pixels: combat chooses nobody by a click there (the click does
 	// what the key does). The picture's absolute place less the viewport's own corner.
+	FBox2f Box(FVector2f::ZeroVector, FVector2f::ZeroVector);
 	if (UBSCombatSubsystem* Clicks = BoundCombat.Get())
 	{
-		FBox2f Box(FVector2f::ZeroVector, FVector2f::ZeroVector);
 		const FBox2f Prompt = Model.PromptAbsolute;
 		if (Root.IsValid() && !Model.PromptText.IsEmpty() && Prompt.Max.X > Prompt.Min.X)
 		{
@@ -169,7 +176,19 @@ void UBSUISubsystem::UpdateTargetKeeping()
 	{
 		bClickPending = false;
 		const UBSCombatSubsystem* Combat = BoundCombat.Get();
-		if (!(Combat && Combat->ClickTookUnit(ClickFrame)) && (TargetActor.IsValid() || !ChosenThing.IsNone()))
+		const bool bTookUnit = Combat && Combat->ClickTookUnit(ClickFrame);
+		// The same click on open ground is a walk order when the player has "Click to move" on (the controller asks
+		// the switch, and says no for the sky, a wall, a drop, deep water).
+		// A click on the prompt over the action bar is the prompt's, never an order.
+		const bool bOnPrompt = Box.Max.X > Box.Min.X && Box.IsInsideOrOn(ClickAt);
+		if (!bTookUnit && !bOnPrompt)
+		{
+			if (IBSPlayerKeys* Player = Cast<IBSPlayerKeys>(GetPlayerController()))
+			{
+				Player->OrderWalkAtScreen(ClickAt.X, ClickAt.Y);
+			}
+		}
+		if (!bTookUnit && !bClickWalkOnly && (TargetActor.IsValid() || !ChosenThing.IsNone()))
 		{
 			if (Settings && Settings->bDebugLog)
 			{

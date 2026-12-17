@@ -1,0 +1,92 @@
+# Click to move, stage 1: with the Controls tab's switch on, a left click on open ground gives the hero a walk order.
+# He turns to the point and walks there in a straight line (ABSPlayerController::OrderWalkAtScreen, OrderWalkTo).
+#  1. The switch off, as the game ships it: a click on the ground gives no order.
+#  2. The switch on: the same click gives one, he walks, and he arrives at the point.
+#  3. A click on the sky is refused and gives none.
+#  4. A second order ends at once when a hand moves him (a test's drive stands for a key).
+#  5. A point further than the order's reach is refused.
+#  6. The switch set by a click on its box in the Controls tab: a click on the ground is an order again.
+#  7. The same with people standing in the level, the way a click goes in the game.
+# TEST'S HANDS, a player has none of these: BSClickToMove (the switch; a test saves nothing), BSNpcStart, BSCamPress and
+# BSCamRelease (the mouse), BSDrive (the keys), BSWalkTo (an order to a point of the world).
+# Every BSWalkExpect line writes an Error when it is not so. About 35 seconds on the test level; pictures
+# Saved/Tests/click_move_*.png.
+# Run: pwsh -File Tools/run_game.ps1 -Test Tools/Tests/click_move.txt
+1.0 BSWhere
+1.1 BSWalkExpect order 0
+
+# 1. Off: a click on the ground, ahead and to the left of the hero, moves nobody.
+1.5 BSCamPress left 400 330
+1.6 BSCamRelease left
+2.4 BSWalkExpect given 0
+2.5 BSWalkExpect order 0
+
+# 2. On: the same click is an order. He is on his way half a second later and there within five.
+3.0 BSClickToMove 1
+3.5 BSCamPress left 400 330
+3.6 BSCamRelease left
+3.9 BSWalkExpect given 1
+4.0 BSWalkExpect order 1
+4.1 shot click_move_01_walking
+9.0 BSWalkExpect ended arrived
+9.1 BSWalkExpect near 150
+9.2 BSWhere
+9.3 shot click_move_02_arrived
+
+# 3. The sky: no ground under the click, no order.
+10.0 BSCamPress left 640 30
+10.1 BSCamRelease left
+10.8 BSWalkExpect refused sky
+10.9 BSWalkExpect given 1
+
+# 4. An order to the right of him, and a hand on him: a step back ends it.
+11.5 BSCamPress left 950 330
+11.6 BSCamRelease left
+12.2 BSWalkExpect given 2
+12.3 BSWalkExpect order 1
+12.6 BSDrive -1 0 0 0.4
+13.2 BSWalkExpect ended hand
+13.3 BSWalkExpect order 0
+
+# 5. Too far: 200 m east of the test level's start is past the order's reach.
+14.0 BSWalkTo 20000 4200 90
+14.2 BSWalkExpect refused far
+14.3 BSWalkExpect given 2
+14.5 BSWhere
+
+# 6. The switch as a player sets it: Escape, Settings, Controls, a click on its box. The click on the ground after is
+# an order again.
+15.0 BSClickToMove 0
+15.2 BSUIKey Escape
+16.0 BSUIClick pause 0.5 0.446
+16.8 BSUIClick settings 0.3644 0.0556
+17.4 BSSettingsTabExpect controls
+17.6 BSUIHover settings 0.2 0.2345
+18.6 BSUIExpect tooltip Click_to_move
+18.7 shot click_move_03_switch_off
+18.9 BSUIHover off 0 0
+19.1 BSUIClick settings 0.053 0.2345
+19.7 shot click_move_04_switch_on
+20.0 BSUIKey Escape
+20.8 BSUIKey Escape
+21.6 BSCamPress left 400 330
+21.7 BSCamRelease left
+22.2 BSWalkExpect given 3
+26.0 BSWalkExpect ended arrived
+
+# 7. With people standing in the level the click goes the way it goes in the game (the people look under it first,
+# the interface judges it a frame later): open ground is an order all the same.
+26.2 BSNpcStart dawnglade
+27.5 shot click_move_05_people
+# He stands before a wall now: a click on it is refused, a click on the ground to his right is an order.
+28.0 BSCamPress left 400 330
+28.1 BSCamRelease left
+28.6 BSWalkExpect refused steep
+28.7 BSWalkExpect given 3
+29.0 BSCamPress left 1000 520
+29.1 BSCamRelease left
+29.5 BSWalkExpect given 4
+29.6 shot click_move_06_order_with_people
+33.0 BSWalkExpect ended arrived
+33.2 BSWhere
+33.5 quit

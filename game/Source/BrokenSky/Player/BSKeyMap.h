@@ -79,6 +79,10 @@ public:
 	/** The mouse moved up looks down. */
 	UPROPERTY(Config)
 	bool bInvertMouseY = false;
+
+	/** Click to move: a left click on open ground walks his hero there (ABSPlayerController::OrderWalkAtScreen). Off as the game is made. */
+	UPROPERTY(Config)
+	bool bClickToMove = false;
 };
 
 /**
@@ -215,6 +219,8 @@ public:
 	static void SetMouseSpeed(float Speed);
 	static bool IsMouseYInverted();
 	static void SetMouseYInverted(bool bInverted);
+	static bool IsClickToMove();
+	static void SetClickToMove(bool bOn);
 
 	/** Every action and its keys to the log, in English (ids and the keys' own names). */
 	void LogKeys(const TCHAR* Why) const;

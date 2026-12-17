@@ -488,8 +488,10 @@ public:
 	 * A short left click in the world, after the people looked for a person under it. A thing of a quest under it
 	 * becomes what F uses. A click that chose nobody and nothing (no person, no unit of combat, no name plate, no
 	 * thing) clears the target and the choice: judged in the next frame, when combat has had the same click.
+	 * bWalkOnly: a click in a level where no people stand (the people hear the button all the same). It chooses and
+	 * clears nothing, as before; it is only the walk order of "Click to move".
 	 */
-	void NoteWorldClick(float X, float Y, bool bPerson);
+	void NoteWorldClick(float X, float Y, bool bPerson, bool bWalkOnly = false);
 
 	/** The thing chosen with a click (none: NAME_None), for a test. */
 	FName GetChosenThing() const { return ChosenThing; }
@@ -1379,7 +1381,11 @@ private:
 	int32 ChosenPoint = 0;
 	/** A click waiting to be judged in the next frame (NoteWorldClick). */
 	bool bClickPending = false;
+	/** That click can only be a walk order (NoteWorldClick, bWalkOnly). */
+	bool bClickWalkOnly = false;
 	uint64 ClickFrame = 0;
+	/** Where that click was, in the viewport's pixels: with "Click to move" on, the ground there is where the hero walks. */
+	FVector2f ClickAt = FVector2f::ZeroVector;
 	/** How long the target has been hidden by the world or out of the plates' reach (a friendly one is let go). */
 	double TargetLostSince = -1.0;
 	/** The click that chose nobody; a friendly target that is far away or was not seen for some seconds. */

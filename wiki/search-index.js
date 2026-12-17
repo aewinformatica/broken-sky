@@ -2427,12 +2427,12 @@ window.WIKI_SEARCH = [
 ],
 [
 "fixed-shortcuts",
-1665,
+1863,
 "Fixed shortcuts"
 ],
 [
 "landings",
-1899,
+2097,
 "Landings"
 ]
 ],
@@ -2442,7 +2442,7 @@ window.WIKI_SEARCH = [
 " Choosing a target",
 " Left-click a creature or its name. Right-click to attack or interact. Tab cycles through nearby foes and Shift + Tab goes back. If an enemy hits you while you have no target, the game selects that attacker.",
 " Default keys",
-" In Settings, open Controls to change a binding or add a second one. The key used for jumping also opens the glider. With the right mouse button held, the turn keys step sideways.",
+" In Settings, open Controls to change a binding or add a second one. The key used for jumping also opens the glider. With the right mouse button held, the turn keys step sideways. In the same tab you can switch on Click to move. A left click on open ground then walks your hero there in a straight line, and any movement key, or steering with the right mouse button, stops him.",
 " Group Action Default",
 " Movement Move forward W or Up",
 " Movement Move back S or Down",

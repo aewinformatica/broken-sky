@@ -1967,6 +1967,14 @@ void UBSNpcSubsystem::OnLeftReleased()
 			Interface->NoteWorldClick(static_cast<float>(LeftAt.X), static_cast<float>(LeftAt.Y), bPerson);
 		}
 	}
+	else if (!bRunning && bLeftHasAt && Held <= Settings->ClickSeconds && LeftMoved <= Settings->ClickPixels)
+	{
+		// No people stand here (a level of tests): the click is still a walk order with "Click to move" on.
+		if (UBSUISubsystem* Interface = UBSUISubsystem::Get(this))
+		{
+			Interface->NoteWorldClick(static_cast<float>(LeftAt.X), static_cast<float>(LeftAt.Y), false, true);
+		}
+	}
 }
 
 void UBSNpcSubsystem::OnRightPressed()

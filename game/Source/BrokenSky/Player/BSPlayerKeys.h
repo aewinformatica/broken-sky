@@ -48,6 +48,10 @@ public:
 	/** Test drive: hold an intent for a time without touching the keys. Forward, right and turn in -1..1. */
 	virtual void BSDrive(float Forward, float Right, float Turn, float Seconds) = 0;
 
+	/** A left click on open ground, at this point of the picture (the interface judged it: nobody and nothing under
+	 *  it). With the player's "Click to move" on, his hero walks there; false when no order was given. */
+	virtual bool OrderWalkAtScreen(float X, float Y) = 0;
+
 	/** A running test script's wait is over: its clock jumps to Lead seconds before its next line. */
 	virtual float SkipTestWait(float Lead = 1.f) = 0;
 

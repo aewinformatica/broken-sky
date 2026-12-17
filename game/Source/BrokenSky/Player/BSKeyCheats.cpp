@@ -118,6 +118,7 @@ void UBSKeyCheats::BSKeysDefaults()
 	Map->ResetAll();
 	UBSKeyMap::SetMouseSpeed(1.f);
 	UBSKeyMap::SetMouseYInverted(false);
+	UBSKeyMap::SetClickToMove(false);
 	UE_LOG(LogBrokenSky, Display, TEXT("BSKeysDefaults: every key as the game ships it, the mouse as it is made"));
 }
 

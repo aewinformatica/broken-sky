@@ -55,7 +55,7 @@ namespace
 	/** Where everything of the tab stands, in the window's design pixels. */
 	struct FControlsLayout
 	{
-		FBox2f SpeedRow, SpeedSlider, InvertRow, InvertBox, AimRow, AimClassic, AimMixed, Hint, List, Track, Reset, Message;
+		FBox2f SpeedRow, SpeedSlider, InvertRow, InvertBox, AimRow, AimClassic, AimMixed, ClickRow, ClickBox, Hint, List, Track, Reset, Message;
 		float Pitch = 34.f;
 		float LabelRight = 0.f;
 		float Key1Left = 0.f, Key1Right = 0.f, Key2Left = 0.f, Key2Right = 0.f;
@@ -72,8 +72,10 @@ namespace
 			AimRow = FBox2f(O + FVector2f(40.f, 112.f), O + FVector2f(W - 40.f, 148.f));
 			AimClassic = FBox2f(FVector2f(AimRow.Min.X + 220.f, AimRow.Min.Y + 2.f), FVector2f(AimRow.Min.X + 470.f, AimRow.Max.Y - 2.f));
 			AimMixed = FBox2f(FVector2f(AimClassic.Max.X + 12.f, AimClassic.Min.Y), FVector2f(AimClassic.Max.X + 262.f, AimClassic.Max.Y));
-			Hint = FBox2f(O + FVector2f(40.f, 154.f), O + FVector2f(W - 40.f, 174.f));
-			List = FBox2f(O + FVector2f(40.f, 182.f), O + FVector2f(W - 64.f, H - 92.f));
+			ClickRow = FBox2f(O + FVector2f(40.f, 154.f), O + FVector2f(W - 40.f, 190.f));
+			ClickBox = FBox2f(FVector2f(ClickRow.Min.X, ClickRow.GetCenter().Y - 12.f), FVector2f(ClickRow.Min.X + 24.f, ClickRow.GetCenter().Y + 12.f));
+			Hint = FBox2f(O + FVector2f(40.f, 196.f), O + FVector2f(W - 40.f, 216.f));
+			List = FBox2f(O + FVector2f(40.f, 224.f), O + FVector2f(W - 64.f, H - 92.f));
 			Track = FBox2f(FVector2f(List.Max.X + 10.f, List.Min.Y), FVector2f(List.Max.X + 18.f, List.Max.Y));
 			Key2Right = List.Max.X;
 			Key2Left = Key2Right - 180.f;
@@ -194,6 +196,26 @@ void SBSPauseLayer::PaintControls(FBSUIPaint& Paint, FBSUIStyle& Style, const FB
 			Tip.Anchor = Paint.ToAbsolute(Layout.AimRow);
 			Subsystem->OfferTooltip(Tip);
 		}
+	}
+
+	// --- click to move: a left click on open ground is a walk order (ABSPlayerController::OrderWalkAtScreen)
+	{
+		const bool bClickMoves = UBSKeyMap::IsClickToMove();
+		if (ControlsInBox(Layout.ClickRow, Pointer))
+		{
+			Paint.Piece(TEXT("plate_row_hover"), FBox2f(Layout.ClickRow.Min - FVector2f(10.f, 0.f), Layout.ClickRow.Max + FVector2f(10.f, 0.f)));
+			FBSUITooltip Tip;
+			Tip.Key = TEXT("controls_click_move");
+			Tip.Title = BSLOC("Click to move");
+			Tip.Add(BSLOC("A left click on open ground walks your hero there in a straight line."));
+			Tip.Add(BSLOC("Any movement key, or steering with the right mouse button, stops him."));
+			Tip.Side = 1;
+			Tip.Anchor = Paint.ToAbsolute(Layout.ClickRow);
+			Subsystem->OfferTooltip(Tip);
+		}
+		Paint.Piece(bClickMoves ? TEXT("checkbox_on") : TEXT("checkbox_off"), Layout.ClickBox);
+		Paint.Text(BSLOC("Click to move: a left click on the ground walks there"), Body, FBox2f(FVector2f(Layout.ClickBox.Max.X + 12.f, Layout.ClickRow.Min.Y), Layout.ClickRow.Max),
+			Style.Color(bClickMoves ? TEXT("ivory") : TEXT("ivory.dim")), EBSUIAlign::Left);
 	}
 
 	Paint.Text(BSLOC("Click a key to change it, right-click it to empty it. The greyed rows stay as they are."), Small, Layout.Hint, Style.Color(TEXT("ivory.soft")), EBSUIAlign::Left);
@@ -422,6 +444,12 @@ FReply SBSPauseLayer::ControlsMouseDown(const FBox2f& Window, const FVector2f& L
 	{
 		Subsystem->PlaySound(TEXT("click"));
 		UBSKeyMap::SetMouseYInverted(!UBSKeyMap::IsMouseYInverted());
+		return FReply::Handled();
+	}
+	if (ControlsInBox(Layout.ClickRow, Local))
+	{
+		Subsystem->PlaySound(TEXT("click"));
+		UBSKeyMap::SetClickToMove(!UBSKeyMap::IsClickToMove());
 		return FReply::Handled();
 	}
 	if (ControlsInBox(Layout.SpeedSlider.ExpandBy(FVector2f(10.f, 0.f)), Local))
