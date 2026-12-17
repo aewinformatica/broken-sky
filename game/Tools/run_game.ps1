@@ -43,6 +43,9 @@ $arguments = @("`"$project`"", $Map, '-game', '-windowed', "-ResX=$Width", "-Res
     "-BSTest=`"$testPath`"", "-abslog=`"$log`"")
 if ($Person) { $arguments = @($arguments | Where-Object { $_ -ne '-unattended' -and $_ -notlike '-BSTest=*' }) }
 $arguments += @('-Multiprocess', '-MultiprocessSaveConfig')
+# A test starts the engine in English whatever the machine's language is: the engine's own startup tests
+# compare their messages with English text and write error lines otherwise. The game's language is its own (-BSLanguage).
+if (-not $Person -and -not ($Extra | Where-Object { $_ -like '-culture=*' })) { $arguments += '-culture=en' }
 if (-not $Sound) { $arguments += '-nosound' }
 if (-not $LoadingThread -and -not $Person) { $arguments += '-NoLoadingScreen' }
 $exec = @()
