@@ -127,6 +127,13 @@ const FBSRouteGraph* FBSUIQuestGuide::Roads(const UObject* WorldContext)
 	return ClientRoads.Get();
 }
 
+bool FBSUIQuestGuide::FindRoute(const UObject* WorldContext, const FVector2f& From, const FVector2f& To, TArray<FVector2f>& Out)
+{
+	const FBSRouteGraph* Graph = Roads(WorldContext);
+	Out.Reset();
+	return Graph && GuideRoads(*Graph, From, To, Out);
+}
+
 void FBSUIQuestGuide::Choose(FName Id, FName What, FName Mark)
 {
 	const bool bSame = Id == Quest && (What.IsNone() || Step == What) && (Mark.IsNone() || Key == Mark);

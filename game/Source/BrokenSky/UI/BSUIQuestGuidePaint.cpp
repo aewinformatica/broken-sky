@@ -38,9 +38,15 @@ namespace
 void BSUIDrawRoute(FBSUIPaint& Paint, const FBSUIQuestGuide& Guide, const FVector2f& Hero,
 	TFunctionRef<FVector2f(const FVector2f&)> Place, float Reach)
 {
-	if (Guide.Path.Num() < 2) return;
-	const FLinearColor RouteGold = Guide.Colour;
-	const FLinearColor RouteLight = RouteLightOf(Guide.Colour);
+	BSUIDrawRoute(Paint, Guide.Path, Guide.Join, Guide.Colour, Hero, Place, Reach);
+}
+
+void BSUIDrawRoute(FBSUIPaint& Paint, TConstArrayView<FVector2f> Path, const FVector2f& Join, const FLinearColor& Colour, const FVector2f& Hero,
+	TFunctionRef<FVector2f(const FVector2f&)> Place, float Reach)
+{
+	if (Path.Num() < 2) return;
+	const FLinearColor RouteGold = Colour;
+	const FLinearColor RouteLight = RouteLightOf(Colour);
 	const bool bSmall = Reach > 0.f;
 	const FVector2f Centre = Place(Hero);
 	struct FStroke
@@ -50,10 +56,10 @@ void BSUIDrawRoute(FBSUIPaint& Paint, const FBSUIQuestGuide& Guide, const FVecto
 	};
 	TArray<FStroke, TInlineAllocator<64>> Strokes;
 	FVector2f At = Centre;
-	for (int32 I = 0; I < Guide.Path.Num(); ++I)
+	for (int32 I = 0; I < Path.Num(); ++I)
 	{
 		FVector2f A = At;
-		At = Place(I == 0 ? Guide.Join : Guide.Path[I]);
+		At = Place(I == 0 ? Join : Path[I]);
 		FVector2f B = At;
 		if (bSmall && !KeepInDisc(A, B, Centre, Reach - 3.f)) continue;
 		if (FVector2f::DistSquared(A, B) > 0.01f)

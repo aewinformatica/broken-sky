@@ -606,7 +606,17 @@ FReply SBSMapWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointer
 	{
 		// A click: a quest's mark pins its note; a click on it again, or anywhere else, takes the note away. The mark is
 		// looked for where the button went down, on the picture as it is shown (FindMapMarkAt goes through the zoom).
-		Subsystem->ClickMap(Subsystem->FindMapMarkAt(PressedLocal - PictureRect(MyGeometry).Min, FBSUIMapSigns::MapReach));
+		const FBox2f Picture = PictureRect(MyGeometry);
+		const int32 Found = Subsystem->FindMapMarkAt(PressedLocal - Picture.Min, FBSUIMapSigns::MapReach);
+		const bool bHadNote = Subsystem->GetPinnedMapMark() != nullptr;
+		Subsystem->ClickMap(Found);
+		// A click where no mark is: with "Click to move" on, the hero walks to that place along the roads. A click
+		// that took a pinned note away did that and no more.
+		if (Found == INDEX_NONE && !bHadNote)
+		{
+			const FVector2f Size = Picture.GetSize();
+			Subsystem->OrderWalkAtMap((PressedLocal - Picture.Min) / FVector2f(FMath::Max(Size.X, 1.f), FMath::Max(Size.Y, 1.f)));
+		}
 	}
 	return FReply::Handled().ReleaseMouseCapture();
 }
@@ -717,6 +727,15 @@ int32 SBSMapWindow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	if (!bTravel)
 	{
 		BSUIDrawRoute(Paint, Model.Guide, Subsystem->GetMapHero(), [&](const FVector2f& World) { return OnMap(World, false); });
+	}
+	// The way of a walk order given by a click on the map (click to move), and a ring where it ends.
+	TArray<FVector2f> WalkWay;
+	Subsystem->GetWalkRoute(WalkWay);
+	if (WalkWay.Num() > 1)
+	{
+		const FLinearColor WalkColour = Style.Color(TEXT("ivory"));
+		BSUIDrawRoute(Paint, WalkWay, WalkWay[0], WalkColour, WalkWay[0], [&](const FVector2f& World) { return OnMap(World, false); });
+		BSUIDrawDestination(Paint, OnMap(WalkWay.Last(), false), 13.f, WalkColour);
 	}
 	const FBSUIMapMark* Pinned = Subsystem->GetPinnedMapMark();
 	// Which marks are drawn: two of one service on nearly one spot (the three smiths of a village on the whole zone's map)

@@ -443,6 +443,7 @@
  "Click to move": "点击移动",
  "Click to move: a left click on the ground walks there": "点击移动：左键点击地面即可走过去",
  "A left click on open ground walks your hero there in a straight line.": "左键点击空旷的地面，英雄会沿直线走到那里。",
+ "A left click on an empty place of the map walks him there along the roads.": "左键点击地图上的空白处，他会沿着道路走到那里。",
  "Any movement key, or steering with the right mouse button, stops him.": "按任意移动键或用鼠标右键转向都会让他停下。",
  "Aiming": "瞄准方式",
  "Classic: with a target": "经典：需要目标",

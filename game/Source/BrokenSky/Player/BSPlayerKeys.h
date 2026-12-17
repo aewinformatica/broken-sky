@@ -52,6 +52,13 @@ public:
 	 *  it). With the player's "Click to move" on, his hero walks there; false when no order was given. */
 	virtual bool OrderWalkAtScreen(float X, float Y) = 0;
 
+	/** A walk order along a way found by the interface (a left click on the map): the places to walk to in order, the
+	 *  last one where he stops. False, with the reason's word first in OutWhy, when no order was given. */
+	virtual bool OrderWalkAlong(const TArray<FVector2D>& Points, FString& OutWhy) = 0;
+
+	/** What is left of such an order's way, the place he walks to now first; empty when there is none. */
+	virtual void GetWalkRoute(TArray<FVector2D>& Out) const = 0;
+
 	/** A running test script's wait is over: its clock jumps to Lead seconds before its next line. */
 	virtual float SkipTestWait(float Lead = 1.f) = 0;
 

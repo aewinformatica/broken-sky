@@ -411,6 +411,11 @@ public:
 	UFUNCTION(Exec)
 	void BSUIMapClick(const FString& NamePart, float Moved = 0.f);
 
+	/** A real left click on the open map where this point of the world is drawn (an Error if the map is shut or the
+	 *  point is outside the part in view): on a mark it is a click on the mark, elsewhere a walk order of "Click to move". */
+	UFUNCTION(Exec)
+	void BSUIMapClickAt(float X, float Y);
+
 	/** Logs where the map draws a point of the world, as a share of its picture across and down (the game's own rule,
 	 *  UBSUISubsystem::WorldToMapUV). Tools/Map/check_landmarks.py --game-log holds its pixels against these. */
 	UFUNCTION(Exec)

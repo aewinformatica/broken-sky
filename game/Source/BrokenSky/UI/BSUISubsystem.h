@@ -1150,6 +1150,16 @@ public:
 
 	/** The world of a point on the zone map picture and back: fractions of the picture, 0 to 1. */
 	FVector2f WorldToMapUV(const FVector2f& World, bool bAsHero = true) const;
+	FVector2f MapUVToWorld(const FVector2f& UV) const;
+
+	/**
+	 * A left click on the open map where no mark is, at this share of the picture as shown: with the player's "Click to
+	 * move" on (and not on the map of a travel sign) his hero walks there along the roads, as a quest's route goes.
+	 * False when no order was given; "No safe route" is said when there is no way.
+	 */
+	bool OrderWalkAtMap(const FVector2f& Shown);
+	/** The way of such an order that is left, from where the hero stands: for the map and the minimap. Empty: none. */
+	void GetWalkRoute(TArray<FVector2f>& Out) const;
 
 	/**
 	 * The big map's view (task hud-001): the zoom (1 is the whole zone) and the point of the whole picture (0 to 1) at

@@ -146,6 +146,7 @@
   "Click to move": "Движение по щелчку",
   "Click to move: a left click on the ground walks there": "Движение по щелчку: щелчок левой кнопкой по земле — идти туда",
   "A left click on open ground walks your hero there in a straight line.": "Щелчок левой кнопкой по открытой земле — и герой идёт туда по прямой.",
+  "A left click on an empty place of the map walks him there along the roads.": "Щелчок левой кнопкой по пустому месту карты ведёт его туда по дорогам.",
   "Any movement key, or steering with the right mouse button, stops him.": "Любая клавиша движения или управление правой кнопкой мыши останавливает его.",
   "Aiming": "Прицеливание",
   "Classic: with a target": "Классическое: по цели",

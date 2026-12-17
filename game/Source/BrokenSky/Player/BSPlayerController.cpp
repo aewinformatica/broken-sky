@@ -693,28 +693,12 @@ bool ABSPlayerController::OrderWalkTo(const FVector& Point, FString* OutWhy)
 	}
 	else
 	{
-		const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero);
-		const UBSGlideComponent* Glide = Hero->FindComponentByClass<UBSGlideComponent>();
-		const UBSSwimComponent* Swim = Hero->FindComponentByClass<UBSSwimComponent>();
-		const UBSSpyglassSubsystem* Glass = UBSSpyglassSubsystem::Get(this);
 		const UBSMoveSubsystem* Move = UBSMoveSubsystem::Get(this);
 		const FVector Feet = Hero->GetActorLocation() - FVector(0.0, 0.0, Hero->GetSimpleCollisionHalfHeight());
 		const double Distance = FVector::Dist2D(Feet, Point);
-		if (Unit && Unit->IsDead())
+		Why = WalkStateRefusal(*Hero, *Body);
+		if (!Why.IsEmpty())
 		{
-			Why = TEXT("state: he is dead");
-		}
-		else if (Body->IsSeatLocked())
-		{
-			Why = TEXT("state: he sits");
-		}
-		else if (Glass && Glass->IsOpen())
-		{
-			Why = TEXT("state: he looks through the spyglass");
-		}
-		else if ((Glide && Glide->IsGliding()) || (Swim && Swim->IsSwimming()) || Hero->GetCharacterMovement()->IsFalling())
-		{
-			Why = TEXT("state: he glides, swims or is in the air");
 		}
 		else if (Distance > WalkOrderReach)
 		{
@@ -771,6 +755,8 @@ bool ABSPlayerController::OrderWalkTo(const FVector& Point, FString* OutWhy)
 	EndWalkOrder(TEXT("order: a new one"));
 	bWalkOrder = true;
 	bAutoRun = false;
+	WalkRoute.Reset();
+	WalkRouteNext = 0;
 	WalkTo = Goal;
 	WalkStuckSeconds = 0.f;
 	WalkNearest = FVector::Dist2D(Hero->GetActorLocation(), Goal);
@@ -785,6 +771,116 @@ bool ABSPlayerController::OrderWalkTo(const FVector& Point, FString* OutWhy)
 	return true;
 }
 
+FString ABSPlayerController::WalkStateRefusal(const ACharacter& Hero, const IBSHeroPawn& Body) const
+{
+	const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(&Hero);
+	const UBSGlideComponent* Glide = Hero.FindComponentByClass<UBSGlideComponent>();
+	const UBSSwimComponent* Swim = Hero.FindComponentByClass<UBSSwimComponent>();
+	const UBSSpyglassSubsystem* Glass = UBSSpyglassSubsystem::Get(this);
+	if (Unit && Unit->IsDead())
+	{
+		return TEXT("state: he is dead");
+	}
+	if (Body.IsSeatLocked())
+	{
+		return TEXT("state: he sits");
+	}
+	if (Glass && Glass->IsOpen())
+	{
+		return TEXT("state: he looks through the spyglass");
+	}
+	if ((Glide && Glide->IsGliding()) || (Swim && Swim->IsSwimming()) || Hero.GetCharacterMovement()->IsFalling())
+	{
+		return TEXT("state: he glides, swims or is in the air");
+	}
+	return FString();
+}
+
+bool ABSPlayerController::OrderWalkAlong(const TArray<FVector2D>& Points, FString& OutWhy)
+{
+	const UWorld* World = GetWorld();
+	ACharacter* Hero = IBSHeroPawn::CharacterOf(GetPawn());
+	const IBSHeroPawn* Body = Cast<IBSHeroPawn>(Hero);
+	const UBSMoveSubsystem* Move = UBSMoveSubsystem::Get(this);
+	// The ground at the way's end, when that part of the world has its ground now (far away it may not): where the mark
+	// is shown, and how deep the water stands there.
+	FHitResult End;
+	bool bEnd = false;
+	FString Why;
+	if (!World || !Hero || !Body)
+	{
+		Why = TEXT("state: the player has no hero");
+	}
+	else if (Points.IsEmpty())
+	{
+		Why = TEXT("route: the way has no places");
+	}
+	else
+	{
+		Why = WalkStateRefusal(*Hero, *Body);
+		const FCollisionQueryParams Params(TEXT("BSWalkRouteEnd"), false, Hero);
+		const FVector2D Last = Points.Last();
+		// A way's places lie a few metres apart along a road. A longer leg is a straight one over open ground, from
+		// him to the road or from the road to the place asked for: none longer than WalkRouteOffRoad.
+		double Longest = FVector2D::Distance(FVector2D(Hero->GetActorLocation()), Points[0]);
+		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		{
+			Longest = FMath::Max(Longest, FVector2D::Distance(Points[Index - 1], Points[Index]));
+		}
+		if (Why.IsEmpty() && Longest > WalkRouteOffRoad)
+		{
+			Why = FString::Printf(TEXT("far: %.0f cm of the way are off the roads in one leg, %.0f at most"), Longest, WalkRouteOffRoad);
+		}
+		bEnd = Why.IsEmpty() && World->LineTraceSingleByObjectType(End, FVector(Last, Hero->GetActorLocation().Z + 100000.0), FVector(Last, Hero->GetActorLocation().Z - 100000.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+		if (bEnd && Move && Move->IsDeepAt(End.ImpactPoint))
+		{
+			Why = TEXT("water: deep water at the way's end");
+		}
+	}
+	if (!Why.IsEmpty())
+	{
+		WalkRefused = Why;
+		OutWhy = Why;
+		UE_LOG(LogBrokenSky, Display, TEXT("Walk order: a way of %d places refused (%s)"), Points.Num(), *Why);
+		return false;
+	}
+
+	EndWalkOrder(TEXT("order: a new one"));
+	bWalkOrder = true;
+	bAutoRun = false;
+	WalkRoute = Points;
+	WalkRouteNext = 0;
+	WalkRoundSide = 0;
+	WalkRoundSeconds = 0.f;
+	const FVector At = Hero->GetActorLocation();
+	WalkTo = FVector(WalkRoute[0], At.Z);
+	WalkStuckSeconds = 0.f;
+	WalkNearest = FVector::Dist2D(At, WalkTo);
+	WalkRefused.Reset();
+	WalkEnded.Reset();
+	++WalkOrdersGiven;
+	double Length = WalkNearest;
+	for (int32 Index = 1; Index < WalkRoute.Num(); ++Index)
+	{
+		Length += FVector2D::Distance(WalkRoute[Index - 1], WalkRoute[Index]);
+	}
+	if (UBSEffectsSubsystem* Effects = !bEnd || WalkOrderMarkRow.IsNone() ? nullptr : UBSEffectsSubsystem::Get(this))
+	{
+		Effects->PlayAt(WalkOrderMarkRow, End.ImpactPoint, 1.f);
+	}
+	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: a way of %d places, %.0f cm, to x=%.0f y=%.0f (order %d)"), WalkRoute.Num(), Length, WalkRoute.Last().X, WalkRoute.Last().Y, WalkOrdersGiven);
+	return true;
+}
+
+void ABSPlayerController::GetWalkRoute(TArray<FVector2D>& Out) const
+{
+	Out.Reset();
+	for (int32 Index = bWalkOrder ? WalkRouteNext : WalkRoute.Num(); Index < WalkRoute.Num(); ++Index)
+	{
+		Out.Add(WalkRoute[Index]);
+	}
+}
+
 void ABSPlayerController::EndWalkOrder(const TCHAR* Why)
 {
 	if (!bWalkOrder)
@@ -792,6 +888,13 @@ void ABSPlayerController::EndWalkOrder(const TCHAR* Why)
 		return;
 	}
 	bWalkOrder = false;
+	if (!WalkRoute.IsEmpty())
+	{
+		// The order's point is the way's end, whichever of its places he was walking to.
+		WalkTo = FVector(WalkRoute.Last(), WalkTo.Z);
+		WalkRoute.Reset();
+		WalkRouteNext = 0;
+	}
 	WalkEnded = Why;
 	const APawn* Hero = GetPawn();
 	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: ended (%s), the hero %.0f cm from its point"), Why, Hero ? FVector::Dist2D(Hero->GetActorLocation(), WalkTo) : -1.0);
@@ -815,13 +918,28 @@ bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, flo
 	const FVector2D To(WalkTo.X - At.X, WalkTo.Y - At.Y);
 	const double Left = To.Size();
 	const double Speed = Hero.GetVelocity().Size2D();
+	// On a way (a click on the map) every place but the last is passed, not stopped at: the next one is his point.
+	const bool bRoute = WalkRoute.IsValidIndex(WalkRouteNext);
+	if (bRoute && WalkRouteNext + 1 < WalkRoute.Num() && Left <= FMath::Max(static_cast<double>(WalkRoutePass), Speed * 0.25))
+	{
+		++WalkRouteNext;
+		WalkTo = FVector(WalkRoute[WalkRouteNext], At.Z);
+		WalkNearest = FVector::Dist2D(At, WalkTo);
+		WalkStuckSeconds = 0.f;
+		return TickWalkOrder(Hero, Body, DeltaTime, OutForward, OutYaw);
+	}
 	// There: within the arrival's reach, more at speed (a mount at a gallop stops over a longer way).
 	if (Left <= FMath::Max(static_cast<double>(WalkOrderArrive), Speed * 0.1))
 	{
 		EndWalkOrder(TEXT("arrived"));
 		return false;
 	}
-	// Plainly further off than he has been: something carried him away, or he went past.
+	// Plainly further off than he has been: something carried him away, or he went past. (Going round a thing on a
+	// way takes him further off for a while: then how near he is now is what counts.)
+	if (WalkRoundSide != 0)
+	{
+		WalkNearest = Left;
+	}
 	if (Left > WalkNearest + 150.0)
 	{
 		EndWalkOrder(TEXT("way: he is further from the point than he was"));
@@ -832,7 +950,89 @@ bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, flo
 	// He turns where he stands until he faces the point, then walks: a body that turned as it walked would go round a
 	// near point in a circle (a mount turns slowly), and off the straight line the order was judged along.
 	OutYaw = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
-	const bool bWalks = FMath::Abs(FMath::FindDeltaAngleDegrees(Body.GetFacingYaw(), OutYaw)) <= WalkOrderFacing;
+	// On a way, what stands in it is gone round: his body, lifted over a step, is swept ahead along the heading; stopped
+	// by anything that is no floor, the headings to both sides are tried, the nearer first and the side taken last
+	// before the other, and the first free one is his heading for now.
+	if (bRoute && WalkRouteRound > 0.f)
+	{
+		const UCharacterMovementComponent* Moves = Hero.GetCharacterMovement();
+		const float Radius = Hero.GetSimpleCollisionRadius();
+		const float Lift = Moves->MaxStepHeight + 5.f;
+		const float Half = FMath::Max(Radius, Hero.GetSimpleCollisionHalfHeight() - Lift * 0.5f);
+		const double Reach = FMath::Min(Left, FMath::Max(static_cast<double>(WalkRouteRound), Speed * 0.4));
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius, Half);
+		const FCollisionQueryParams Params(TEXT("BSWalkRouteRound"), false, &Hero);
+		FCollisionObjectQueryParams Things(ECC_WorldStatic);
+		Things.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Things.AddObjectTypesToQuery(ECC_Pawn);
+		const FVector From = At + FVector(0.0, 0.0, Lift * 0.5);
+		auto IsFree = [&](double Yaw)
+		{
+			const double Angle = FMath::DegreesToRadians(Yaw);
+			FHitResult Hit;
+			return !GetWorld()->SweepSingleByObjectType(Hit, From, From + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0) * Reach, FQuat::Identity, Things, Shape, Params)
+				|| (!Hit.bStartPenetrating && Hit.ImpactNormal.Z >= Moves->GetWalkableFloorZ());
+		};
+		if (IsFree(OutYaw))
+		{
+			WalkRoundSide = 0;
+			WalkRoundSeconds = 0.f;
+		}
+		else
+		{
+			WalkRoundSeconds += DeltaTime;
+			if (WalkRoundSeconds > WalkRouteRoundSeconds)
+			{
+				EndWalkOrder(TEXT("way: he finds no way round what stands in it"));
+				return false;
+			}
+			const double Wanted = OutYaw;
+			bool bFound = false;
+			for (double Off = 20.0; Off <= WalkRouteRoundMost + 0.5 && !bFound; Off += 20.0)
+			{
+				for (int32 Try = 0; Try < 2 && !bFound; ++Try)
+				{
+					const int32 Side = (WalkRoundSide != 0 ? WalkRoundSide : 1) * (Try == 0 ? 1 : -1);
+					if (IsFree(Wanted + Side * Off))
+					{
+						if (WalkRoundSide == 0)
+						{
+							++WalkRounds;
+						}
+						WalkRoundSide = Side;
+						OutYaw = FRotator::NormalizeAxis(Wanted + Side * Off);
+						bFound = true;
+					}
+				}
+			}
+		}
+	}
+	const bool bWalks = FMath::Abs(FMath::FindDeltaAngleDegrees(Body.GetFacingYaw(), OutYaw)) <= (bRoute ? WalkRouteFacing : WalkOrderFacing);
+
+	// A way was not judged step by step when it was given (it may be longer than the ground the world holds now): the
+	// ground is looked for a stride or two ahead as he goes, further and with more fall allowed at speed. None there (a
+	// cliff, a bridge's side, a wall's top), or deep water: the order ends before he steps there.
+	if (bRoute && bWalks && Left > 1.0 && !Hero.GetCharacterMovement()->IsFalling())
+	{
+		const double Ahead = FMath::Min(Left, FMath::Max(static_cast<double>(WalkRouteAhead), Speed * 0.25));
+		const double More = FMath::Max(0.0, Ahead - WalkRouteAhead) * 0.7;
+		const double FeetZ = At.Z - Hero.GetSimpleCollisionHalfHeight();
+		const double Heading = FMath::DegreesToRadians(OutYaw);
+		const FVector2D Spot = FVector2D(At) + FVector2D(FMath::Cos(Heading), FMath::Sin(Heading)) * Ahead;
+		const UBSMoveSubsystem* Move = UBSMoveSubsystem::Get(this);
+		const FCollisionQueryParams Params(TEXT("BSWalkRouteAhead"), false, &Hero);
+		FHitResult Ground;
+		if (!GetWorld()->LineTraceSingleByObjectType(Ground, FVector(Spot, FeetZ + 120.0 + More), FVector(Spot, FeetZ - WalkOrderDrop - More), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			EndWalkOrder(TEXT("drop: no ground ahead of him"));
+			return false;
+		}
+		if (Move && Move->IsDeepAt(Ground.ImpactPoint))
+		{
+			EndWalkOrder(TEXT("water: deep water ahead of him"));
+			return false;
+		}
+	}
 
 	// Something in his way (a wall, a fence, a cart; stage 1 goes round nothing): he walks and hardly moves. A turn that
 	// never ends (a body that cannot turn now) is given eight times as long.
@@ -863,6 +1063,19 @@ void ABSPlayerController::BSWalkTo(float X, float Y, float Z)
 	else
 	{
 		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkTo %.0f %.0f %.0f: refused (%s)"), X, Y, Z, *Why);
+	}
+}
+
+void ABSPlayerController::BSWalkWay(float X, float Y)
+{
+	FString Why;
+	if (OrderWalkAlong({ FVector2D(X, Y) }, Why))
+	{
+		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkWay %.0f %.0f: yes"), X, Y);
+	}
+	else
+	{
+		UE_LOG(LogBrokenSky, Display, TEXT("BSWalkWay %.0f %.0f: refused (%s)"), X, Y, *Why);
 	}
 }
 
@@ -903,6 +1116,17 @@ void ABSPlayerController::BSWalkExpect(const FString& What, const FString& Value
 		bOk = Hero && WalkOrdersGiven > 0 && Off <= FCString::Atod(*Value);
 		Is = FString::Printf(TEXT("the hero is %.0f cm from the last order's point (%d orders given)"), Off, WalkOrdersGiven);
 	}
+	else if (What == TEXT("route"))
+	{
+		const int32 LeftPlaces = bWalkOrder ? WalkRoute.Num() - WalkRouteNext : 0;
+		bOk = (LeftPlaces > 0) == (FCString::Atoi(*Value) != 0);
+		Is = FString::Printf(TEXT("%d places of a way are left"), LeftPlaces);
+	}
+	else if (What == TEXT("rounds"))
+	{
+		bOk = WalkRounds >= FCString::Atoi(*Value);
+		Is = FString::Printf(TEXT("he went round a thing in his way %d times"), WalkRounds);
+	}
 	else if (What == TEXT("refused"))
 	{
 		bOk = FirstWord(WalkRefused) == Value;
@@ -910,7 +1134,7 @@ void ABSPlayerController::BSWalkExpect(const FString& What, const FString& Value
 	}
 	else
 	{
-		Is = TEXT("the check is not known (order, given, ended, near, refused)");
+		Is = TEXT("the check is not known (order, given, ended, near, route, rounds, refused)");
 	}
 	if (bOk)
 	{

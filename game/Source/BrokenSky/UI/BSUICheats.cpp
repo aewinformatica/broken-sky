@@ -2711,6 +2711,35 @@ void UBSUICheats::BSUIMapClick(const FString& NamePart, float Moved)
 	}
 }
 
+void UBSUICheats::BSUIMapClickAt(float X, float Y)
+{
+	UBSUISubsystem* Subsystem = GetSubsystem();
+	if (!Subsystem)
+	{
+		return;
+	}
+	if (!Subsystem->GetModel().bMapOpen)
+	{
+		UE_LOG(LogBrokenSky, Error, TEXT("BSUIMapClickAt %.0f %.0f: NO, the map is not open"), X, Y);
+		return;
+	}
+	// The point on the screen as BSUIMapClick finds a mark's: the window's part "map", the point at its share of the
+	// picture as shown. The click goes through Slate.
+	const FBSUIGroup& Group = Subsystem->GetStyle().Group(TEXT("win.map"));
+	const FBox2f Part = Group.Part(TEXT("map"));
+	const FVector2f Shown = Subsystem->WorldToMapView(FVector2f(X, Y), false);
+	FVector2f Absolute;
+	const FVector2f InWindow = Part.Min + Shown * Part.GetSize();
+	if (Shown.X < 0.f || Shown.Y < 0.f || Shown.X > 1.f || Shown.Y > 1.f || Group.Size.X <= 0.f || Group.Size.Y <= 0.f
+		|| !PartPointOf(Subsystem, TEXT("map"), InWindow.X / Group.Size.X, InWindow.Y / Group.Size.Y, Absolute))
+	{
+		UE_LOG(LogBrokenSky, Error, TEXT("BSUIMapClickAt %.0f %.0f: NO, the point is outside the part of the map in view (at %.3f, %.3f of the shown picture)"), X, Y, Shown.X, Shown.Y);
+		return;
+	}
+	const bool bTaken = ClickThroughSlate(Absolute);
+	UE_LOG(LogBrokenSky, Display, TEXT("BSUIMapClickAt %.0f %.0f: a click at %.3f, %.3f of the shown picture, %s"), X, Y, Shown.X, Shown.Y, bTaken ? TEXT("taken by a widget") : TEXT("taken by nothing"));
+}
+
 void UBSUICheats::BSUIWheel(FName Part, float ShareX, float ShareY, float Notches)
 {
 	UBSUISubsystem* Subsystem = GetSubsystem();

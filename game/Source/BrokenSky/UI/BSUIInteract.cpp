@@ -8,6 +8,7 @@
 #include "BSNpcCharacter.h"
 #include "BSNpcSubsystem.h"
 #include "BSPlayerKeys.h"
+#include "BSKeyMap.h"
 #include "BSQuestSubsystem.h"
 #include "BSRuneSubsystem.h"
 #include "BSTravelSubsystem.h"
@@ -153,6 +154,64 @@ void UBSUISubsystem::NoteWorldClick(float X, float Y, bool bPerson, bool bWalkOn
 	bClickPending = true;
 	ClickFrame = GFrameCounter;
 	ClickAt = FVector2f(X, Y);
+}
+
+bool UBSUISubsystem::OrderWalkAtMap(const FVector2f& Shown)
+{
+	IBSPlayerKeys* Player = Cast<IBSPlayerKeys>(GetPlayerController());
+	if (!Player || !Model.bHasHero || !Model.TravelSign.IsNone() || !UBSKeyMap::IsClickToMove())
+	{
+		return false;
+	}
+	const FVector2f Goal = MapUVToWorld(GetMapView().ToUV(Shown));
+	const FVector2f Hero(static_cast<float>(Model.HeroLocation.X), static_cast<float>(Model.HeroLocation.Y));
+	TArray<FVector2f> Way;
+	TArray<FVector2D> Points;
+	FString Why;
+	if (!Model.Guide.FindRoute(this, Hero, Goal, Way) || Way.Num() < 2)
+	{
+		Why = TEXT("route: no way along the roads");
+	}
+	else
+	{
+		// The way begins where he stands: the order is the places after that.
+		for (int32 Index = 1; Index < Way.Num(); ++Index)
+		{
+			Points.Add(FVector2D(Way[Index]));
+		}
+		Player->OrderWalkAlong(Points, Why);
+	}
+	UE_LOG(LogBrokenSky, Display, TEXT("Interface: a click on the map at %.3f, %.3f of its picture, the world's %.0f, %.0f: %s"), Shown.X, Shown.Y, Goal.X, Goal.Y,
+		Why.IsEmpty() ? *FString::Printf(TEXT("a walk order along %d places"), Points.Num()) : *FString::Printf(TEXT("no walk order (%s)"), *Why));
+	if (Why.IsEmpty())
+	{
+		PlaySound(TEXT("click"));
+		return true;
+	}
+	// What he is doing now needs no words (dead, seated); no way there does.
+	if (!Why.StartsWith(TEXT("state")))
+	{
+		AddChatLine(BSLOC("No safe route"), TEXT("chat.system"), false);
+	}
+	return false;
+}
+
+void UBSUISubsystem::GetWalkRoute(TArray<FVector2f>& Out) const
+{
+	Out.Reset();
+	TArray<FVector2D> Left;
+	if (const IBSPlayerKeys* Player = Cast<IBSPlayerKeys>(GetPlayerController()))
+	{
+		Player->GetWalkRoute(Left);
+	}
+	if (!Left.IsEmpty())
+	{
+		Out.Add(FVector2f(static_cast<float>(Model.HeroLocation.X), static_cast<float>(Model.HeroLocation.Y)));
+		for (const FVector2D& Point : Left)
+		{
+			Out.Add(FVector2f(Point));
+		}
+	}
 }
 
 void UBSUISubsystem::UpdateTargetKeeping()

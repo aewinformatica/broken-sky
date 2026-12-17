@@ -27,6 +27,9 @@ struct FBSUIQuestGuide
 	void Update(const UObject* WorldContext, const FVector2f& Hero, double HeroZ, const TArray<FBSQuestLogEntry>& Entries, const TArray<FBSUIMapMark>& Marks);
 	bool Matches(const FBSUIMapMark& Mark) const;
 	FString Hint() const;
+	/** The way along the zone's roads from one place to another, both ends included, as the route of a quest is found
+	 *  (never across a cliff's edge). False when there is none. For a walk order given on the map. */
+	bool FindRoute(const UObject* WorldContext, const FVector2f& From, const FVector2f& To, TArray<FVector2f>& Out);
 
 private:
 	TSharedPtr<FBSRouteGraph> ClientRoads;
@@ -40,6 +43,9 @@ private:
 
 class FBSUIPaint;
 void BSUIDrawRoute(FBSUIPaint& Paint, const FBSUIQuestGuide& Guide, const FVector2f& Hero,
+	TFunctionRef<FVector2f(const FVector2f&)> Place, float Reach = 0.f);
+/** The same strokes for any way: Path[0] is where it began, drawn from the hero to Join and on to Path[1]. */
+void BSUIDrawRoute(FBSUIPaint& Paint, TConstArrayView<FVector2f> Path, const FVector2f& Join, const FLinearColor& Colour, const FVector2f& Hero,
 	TFunctionRef<FVector2f(const FVector2f&)> Place, float Reach = 0.f);
 void BSUIDrawDestination(FBSUIPaint& Paint, const FVector2f& At, float Size, const FLinearColor& Colour);
 /** Colours: the chosen quest's first, then those of the other quests that want the hero at the same place. */

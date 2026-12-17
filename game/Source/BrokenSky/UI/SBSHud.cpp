@@ -875,6 +875,14 @@ void SBSMinimap::PaintPart(FBSUIPaint& Paint, const FBSUIModel& Model, const FBS
 	// The route, then the ring, and over both the marks (icons-001): a mark on the rim stands whole on the ring. Until then
 	// the ring lay over the marks and cut them.
 	BSUIDrawRoute(Paint, Model.Guide, Hero, [&](const FVector2f& World) { return Centre + (World - Hero) / CmPerPixel; }, Reach);
+	// The way of a walk order given by a click on the map (click to move).
+	TArray<FVector2f> WalkWay;
+	Subsystem->GetWalkRoute(WalkWay);
+	if (WalkWay.Num() > 1)
+	{
+		const FVector2f From = WalkWay[0];
+		BSUIDrawRoute(Paint, WalkWay, From, Style.Color(TEXT("ivory")), From, [&](const FVector2f& World) { return Centre + (World - From) / CmPerPixel; }, Reach);
+	}
 	Paint.Piece(TEXT("ring_minimap_196"), Group.Part(TEXT("ring")));
 	Paint.Piece(TEXT("orn_finial"), Group.Part(TEXT("finial")));
 	const double BreathPeriod = FMath::Max(Settings->MarkerPulseSeconds, 0.2f);

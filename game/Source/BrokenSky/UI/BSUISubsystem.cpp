@@ -2210,6 +2210,15 @@ FVector2f UBSUISubsystem::WorldToMapUV(const FVector2f& World, bool bAsHero) con
 		(At.Y / PerPixel + static_cast<float>(Config->MapPlanOrigin.Y)) / static_cast<float>(Config->MapPlanSize.Y));
 }
 
+FVector2f UBSUISubsystem::MapUVToWorld(const FVector2f& UV) const
+{
+	const UBSUISettings* Config = UBSUISettings::Get();
+	const float PerPixel = FMath::Max(Config->MapCmPerPlanPixel, 1.f);
+	return FVector2f(
+		(UV.X * static_cast<float>(Config->MapPlanSize.X) - static_cast<float>(Config->MapPlanOrigin.X)) * PerPixel,
+		(UV.Y * static_cast<float>(Config->MapPlanSize.Y) - static_cast<float>(Config->MapPlanOrigin.Y)) * PerPixel);
+}
+
 namespace BSMapView
 {
 	/** The middle of the shown part, kept so that the part never reaches past the picture's edges, axis by axis. */

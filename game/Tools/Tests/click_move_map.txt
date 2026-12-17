@@ -1,0 +1,88 @@
+# Click to move on the map: with the Controls tab's switch on, a left click on the open map where no mark is gives the
+# hero a walk order along the zone's roads, as a quest's route goes (UBSUISubsystem::OrderWalkAtMap,
+# ABSPlayerController::OrderWalkAlong). Run on L_Zone: the roads are the zone's.
+#  1. The switch off, as the game ships it: a click on the map gives no order.
+#  2. The switch on: a click in the wild east of the plain, at the zone's corner or on the windmill, all far from every
+#     road, is refused ("No safe route"), and gives none.
+#  3. A click on the Riftway beyond Dawnglade's stream bridge, 100 m from the square: an order along a way. The way is
+#     drawn on the map and on the minimap; he walks it with the map shut and arrives.
+#  4. A click on a mark is the mark's, as before: no order.
+#  5. A way back to the stream bridge, and a hand on him: a step back ends the whole order.
+#  6. A thing that stands in a way (the notice board) is gone round.
+#  7. Deep water ahead of him ends an order along a way (the river above the falls).
+# TEST'S HANDS, a player has none of these: BSClickToMove (the switch; a test saves nothing), BSUIMapClickAt and
+# BSUIMapClick (the mouse on the map), BSUIWheel (the wheel), BSDrive (the keys), BSDev goto, BSWalkWay (a way of one place).
+# Every BSWalkExpect line writes an Error when it is not so. About 75 seconds; pictures Saved/Tests/click_move_map_*.png.
+# The window is the test's: a real click in it while it runs is a click in the game.
+# Run: pwsh -File Tools/run_game.ps1 -Test Tools/Tests/click_move_map.txt -Map /Game/BrokenSky/Maps/L_Zone -TimeoutSeconds 420
+5.0 BSUIScale 1
+5.1 BSUIDebug 1
+6.0 BSWhere
+
+# 1. Off: the map opened with M, a click on the road beyond the bridge moves nobody.
+6.2 BSUIKey M
+7.2 BSUIMapClickAt -127500 51250
+7.8 BSWalkExpect given 0
+7.9 BSWalkExpect order 0
+
+# 2. On: no road leads to the wild east of the plain.
+8.0 BSClickToMove 1
+8.3 BSUIMapClickAt -23438 50822
+8.5 BSWalkExpect given 0
+# Nor is a place far off the roads walked to: the zone's south-west corner, and the windmill, whose 89 m from the
+# square's road run through the guild hall.
+8.6 BSUIMapClickAt -195000 120000
+8.75 BSWalkExpect refused far
+8.8 BSUIMapClickAt -153000 47500
+8.9 BSWalkExpect given 0
+9.0 BSWalkExpect order 0
+
+# 3. The road beyond the bridge: an order along a way. The map is zoomed in on Dawnglade first (at the whole zone a
+# mark's reach covers most of the village), and shows the way.
+9.2 BSUIWheel map 0.172 0.708 8
+10.2 BSUIMapClickAt -127500 51250
+10.8 BSWalkExpect given 1
+10.9 BSWalkExpect route 1
+11.2 shot click_move_map_01_way_on_the_map
+11.4 BSUIKey M
+12.4 BSWhere
+12.5 shot click_move_map_02_way_on_the_minimap
+36.0 BSWalkExpect ended arrived
+36.1 BSWalkExpect near 200
+36.2 BSWalkExpect route 0
+36.3 BSWhere
+36.5 shot click_move_map_03_arrived
+
+# 4. A mark keeps its click (Ossenka, a trader on the square): no order.
+37.0 BSUIKey M
+37.8 BSUIWheel map 0.172 0.708 8
+38.8 BSUIMapClick Ossenka
+39.2 BSWalkExpect given 1
+39.3 BSWalkExpect order 0
+
+# 5. The way back to the stream bridge, and a step back with the map shut: the order is over.
+39.4 BSUIMapClickAt -132000 52500
+39.9 BSWalkExpect given 2
+40.0 BSWalkExpect route 1
+40.2 BSUIKey M
+42.0 BSDrive -1 0 0 0.4
+42.8 BSWalkExpect ended hand
+42.9 BSWalkExpect route 0
+43.0 BSWhere
+
+# 6. A thing in the way is gone round: from the square, a way of one place whose straight line runs through
+# Dawnglade's notice board.
+43.5 BSDev goto -137500 52500 180
+48.0 BSWalkWay -141000 53100
+52.0 shot click_move_map_04_round_the_board
+58.0 BSWalkExpect ended arrived
+58.1 BSWalkExpect rounds 1
+58.2 BSWalkExpect near 200
+
+# 7. Deep water ahead ends an order along a way: from the west bank of the river above the falls towards the east one.
+58.5 BSDev goto 71200 -45000 0
+63.0 BSWalkWay 74800 -45000
+70.0 BSWalkExpect ended water
+70.1 BSWhere
+70.3 shot click_move_map_05_at_the_river
+71.0 quit

@@ -31,6 +31,9 @@ class ABSHeroCharacter;
  * order is refused for a point too far, too steep, across deep water or over a drop, and it ends where he arrives, at
  * anything in his way, and at any hand on him: a movement key, the right button's steering, a seat, the wing, the water.
  * It is his own input like the keys': the server hears nothing new (OrderWalkAtScreen, OrderWalkTo, EndWalkOrder).
+ * A left click on the open map where no mark is gives an order along the zone's roads (stage 2: the interface finds the
+ * way as it finds a quest's route, OrderWalkAlong walks its places one after another). Such a way is not judged when
+ * it is given; the ground and the water are looked for just ahead of him as he goes, and the order ends there.
  *
  * The pointer is shown while no mouse button is held, so the interface can be clicked.
  * For tests the same intent can be set from the console: `BSDrive`, `BSLook`, `BSStop` (BSCheats below).
@@ -116,8 +119,44 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move")
 	FName WalkOrderMarkRow = TEXT("glide_land");
 
+	/** An order along a way (a click on the map): a place of the way that is not its last counts as passed this near. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRoutePass = 150.f;
+
+	/** On a way he walks while he turns, unless the next place is further than this to a side: then he turns first. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "1", ClampMax = "90"))
+	float WalkRouteFacing = 60.f;
+
+	/** On a way the ground is looked for this far ahead of him, further at speed: no ground there within the allowed
+	 *  fall (WalkOrderDrop), or deep water, ends the order before he steps there. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteAhead = 120.f;
+
+	/** A way's places lie a few metres apart along a road; a longer leg is a straight one over open ground (from him to
+	 *  the road, from the road to the place asked for, a place's own link to its road). No leg longer than this, as far
+	 *  as an order to a point goes: a longer one runs through whatever stands there (the windmill's 89 m from the
+	 *  square's road go through the guild hall), and he goes round a post, not round a house. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteOffRoad = 4000.f;
+
+	/** On a way he goes round what stands in it (a notice board, a post, a cart, a person): his body is swept this far
+	 *  ahead, further at speed, and where it is stopped he steers to the nearest free side, up to WalkRouteRoundMost
+	 *  degrees off (past 90 he walks along a wall, a little away from it), and keeps that side until his own heading
+	 *  is free again. A thing he is not round after WalkRouteRoundSeconds (a house's corner, a yard) ends the order. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteRound = 160.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0", ClampMax = "90"))
+	float WalkRouteRoundMost = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteRoundSeconds = 6.f;
+
 	// IBSPlayerKeys: with "Click to move" on, the ground under this point of the picture is where he walks to.
 	virtual bool OrderWalkAtScreen(float X, float Y) override;
+	// IBSPlayerKeys: a walk order along the places of a way (a click on the map), and what is left of it.
+	virtual bool OrderWalkAlong(const TArray<FVector2D>& Points, FString& OutWhy) override;
+	virtual void GetWalkRoute(TArray<FVector2D>& Out) const override;
 
 	/** Walk to this point of the world, whatever the switch says. False, with the reason, when the order is refused. */
 	bool OrderWalkTo(const FVector& Point, FString* OutWhy = nullptr);
@@ -134,6 +173,10 @@ public:
 	/** Test: a walk order to a point of the world, as a click on that ground gives it. Logs yes, or why it was refused. */
 	UFUNCTION(Exec)
 	void BSWalkTo(float X, float Y, float Z);
+
+	/** Test: a walk order along a way of one place, this X and Y, as a click on the map gives one (OrderWalkAlong). */
+	UFUNCTION(Exec)
+	void BSWalkWay(float X, float Y);
 
 	/**
 	 * Test: a check of the walk orders. Yes, or an Error line "NO, ...".
@@ -310,6 +353,16 @@ private:
 	// The walk order (click to move).
 	/** This frame of an order: false when it ended. Else OutForward is his step and OutYaw the heading he turns to. */
 	bool TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, float DeltaTime, float& OutForward, float& OutYaw);
+	/** Why he can take no order as he is now (dead, seated, at the spyglass, in the air or the water); empty: he can. */
+	FString WalkStateRefusal(const ACharacter& Hero, const IBSHeroPawn& Body) const;
+	/** The places of an order along a way, and which of them he walks to now (WalkTo); empty for an order to one point. */
+	TArray<FVector2D> WalkRoute;
+	int32 WalkRouteNext = 0;
+	/** The side he goes round a thing in his way by now (-1 left, 1 right, 0 none), kept while the thing is there. */
+	int32 WalkRoundSide = 0;
+	float WalkRoundSeconds = 0.f;
+	/** How often he went round a thing on the ways walked so far (a test asks). */
+	int32 WalkRounds = 0;
 	bool bWalkOrder = false;
 	FVector WalkTo = FVector::ZeroVector;
 	float WalkStuckSeconds = 0.f;

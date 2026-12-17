@@ -208,6 +208,7 @@ void SBSPauseLayer::PaintControls(FBSUIPaint& Paint, FBSUIStyle& Style, const FB
 			Tip.Key = TEXT("controls_click_move");
 			Tip.Title = BSLOC("Click to move");
 			Tip.Add(BSLOC("A left click on open ground walks your hero there in a straight line."));
+			Tip.Add(BSLOC("A left click on an empty place of the map walks him there along the roads."));
 			Tip.Add(BSLOC("Any movement key, or steering with the right mouse button, stops him."));
 			Tip.Side = 1;
 			Tip.Anchor = Paint.ToAbsolute(Layout.ClickRow);
