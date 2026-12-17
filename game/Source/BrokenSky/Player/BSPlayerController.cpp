@@ -34,6 +34,7 @@
 #include "BSUISubsystem.h"
 #include "BSKeyMap.h"
 #include "BSMoveSubsystem.h"
+#include "BSAIPlayerSubsystem.h"
 #include "BSEffectsSubsystem.h"
 #include "BSText.h"
 #include "BrokenSky.h"
@@ -756,6 +757,7 @@ bool ABSPlayerController::OrderWalkTo(const FVector& Point, FString* OutWhy)
 	bWalkOrder = true;
 	bAutoRun = false;
 	WalkRoute.Reset();
+	WalkRouteSearched.Reset();
 	WalkRouteNext = 0;
 	WalkTo = Goal;
 	WalkStuckSeconds = 0.f;
@@ -807,6 +809,8 @@ bool ABSPlayerController::OrderWalkAlong(const TArray<FVector2D>& Points, FStrin
 	FHitResult End;
 	bool bEnd = false;
 	FString Why;
+	TArray<FVector2D> Way;
+	TArray<bool> Searched;
 	if (!World || !Hero || !Body)
 	{
 		Why = TEXT("state: the player has no hero");
@@ -821,17 +825,50 @@ bool ABSPlayerController::OrderWalkAlong(const TArray<FVector2D>& Points, FStrin
 		const FCollisionQueryParams Params(TEXT("BSWalkRouteEnd"), false, Hero);
 		const FVector2D Last = Points.Last();
 		// A way's places lie a few metres apart along a road. A longer leg is a straight one over open ground, from
-		// him to the road or from the road to the place asked for: none longer than WalkRouteOffRoad.
-		double Longest = FVector2D::Distance(FVector2D(Hero->GetActorLocation()), Points[0]);
-		for (int32 Index = 1; Index < Points.Num(); ++Index)
+		// him to the road, from the road to the place asked for, or a place's own link to its road: the way a hero can
+		// walk it is searched (round a house, through a gate). No search to ask, or none found: the straight leg, if it
+		// is no longer than WalkRouteOffRoad; else no order. A search that ends as near the place asked for as he can
+		// get (the place is in a house) ends the way there.
+		const FVector Feet = Hero->GetActorLocation() - FVector(0.0, 0.0, Hero->GetSimpleCollisionHalfHeight());
+		FVector2D Prev(Feet);
+		for (int32 Index = 0; Index < Points.Num() && Why.IsEmpty(); ++Index)
 		{
-			Longest = FMath::Max(Longest, FVector2D::Distance(Points[Index - 1], Points[Index]));
+			const double Leg = FVector2D::Distance(Prev, Points[Index]);
+			const bool bLastLeg = Index == Points.Num() - 1;
+			TArray<FVector2D> Round;
+			double Off = 0.0;
+			const int32 Found = Leg > WalkRouteSearchLeg ? SearchWalkWay(FVector(Prev, Feet.Z), Points[Index], WalkRouteSearchCells, Round, Off) : 0;
+			if (Found == 1 || (Found == 2 && bLastLeg && Off <= WalkRouteSearchNear))
+			{
+				for (const FVector2D& Place : Round)
+				{
+					Way.Add(Place);
+					Searched.Add(true);
+				}
+				if (Found == 1 && (Way.IsEmpty() || FVector2D::Distance(Way.Last(), Points[Index]) > 5.0))
+				{
+					Way.Add(Points[Index]);
+					Searched.Add(true);
+				}
+			}
+			else if (Leg <= WalkRouteOffRoad)
+			{
+				Way.Add(Points[Index]);
+				Searched.Add(false);
+			}
+			else
+			{
+				Why = Found == 2 ? FString::Printf(TEXT("far: a hero gets no nearer than %.0f cm to a place of the way, over a leg of %.0f cm off the roads"), Off, Leg)
+					: FString::Printf(TEXT("far: %.0f cm of the way are off the roads in one leg, and no way was found over it (%.0f at most unsearched)"), Leg, WalkRouteOffRoad);
+			}
+			Prev = Points[Index];
 		}
-		if (Why.IsEmpty() && Longest > WalkRouteOffRoad)
+		if (Why.IsEmpty() && Way.IsEmpty())
 		{
-			Why = FString::Printf(TEXT("far: %.0f cm of the way are off the roads in one leg, %.0f at most"), Longest, WalkRouteOffRoad);
+			Why = TEXT("there: he stands at the way's end");
 		}
-		bEnd = Why.IsEmpty() && World->LineTraceSingleByObjectType(End, FVector(Last, Hero->GetActorLocation().Z + 100000.0), FVector(Last, Hero->GetActorLocation().Z - 100000.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+		const FVector2D Stop = Way.IsEmpty() ? Last : Way.Last();
+		bEnd = Why.IsEmpty() && World->LineTraceSingleByObjectType(End, FVector(Stop, Hero->GetActorLocation().Z + 100000.0), FVector(Stop, Hero->GetActorLocation().Z - 100000.0), FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 		if (bEnd && Move && Move->IsDeepAt(End.ImpactPoint))
 		{
 			Why = TEXT("water: deep water at the way's end");
@@ -848,10 +885,12 @@ bool ABSPlayerController::OrderWalkAlong(const TArray<FVector2D>& Points, FStrin
 	EndWalkOrder(TEXT("order: a new one"));
 	bWalkOrder = true;
 	bAutoRun = false;
-	WalkRoute = Points;
+	WalkRoute = MoveTemp(Way);
+	WalkRouteSearched = MoveTemp(Searched);
 	WalkRouteNext = 0;
 	WalkRoundSide = 0;
 	WalkRoundSeconds = 0.f;
+	WalkSearchedAgain = 0;
 	const FVector At = Hero->GetActorLocation();
 	WalkTo = FVector(WalkRoute[0], At.Z);
 	WalkStuckSeconds = 0.f;
@@ -870,6 +909,73 @@ bool ABSPlayerController::OrderWalkAlong(const TArray<FVector2D>& Points, FStrin
 	}
 	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: a way of %d places, %.0f cm, to x=%.0f y=%.0f (order %d)"), WalkRoute.Num(), Length, WalkRoute.Last().X, WalkRoute.Last().Y, WalkOrdersGiven);
 	return true;
+}
+
+int32 ABSPlayerController::SearchWalkWay(const FVector& From, const FVector2D& To, int32 Cells, TArray<FVector2D>& OutWay, double& OutOff) const
+{
+	OutWay.Reset();
+	OutOff = 0.0;
+	const UBSAIPlayerSubsystem* Ground = UBSAIPlayerSubsystem::Get(this);
+	if (!Ground)
+	{
+		return 0;
+	}
+	TArray<FVector> Places;
+	double Ms = 0.0;
+	int32 Looked = 0;
+	const int32 Found = Ground->FindPlayerWay(From, FVector(To, From.Z), Cells, Places, &Ms, &Looked);
+	++const_cast<ABSPlayerController*>(this)->WalkSearches;
+	FVector2D Prev(From);
+	for (const FVector& Place : Places)
+	{
+		if (FVector2D::Distance(Prev, FVector2D(Place)) > 20.0)
+		{
+			OutWay.Add(FVector2D(Place));
+			Prev = FVector2D(Place);
+		}
+	}
+	OutOff = FVector2D::Distance(Prev, To);
+	UE_LOG(LogBrokenSky, Display, TEXT("Walk order: the way from %.0f, %.0f to %.0f, %.0f (%.0f cm) searched: result %d, %d places, %d cells looked at, %.1f ms, its end %.0f cm from the place"),
+		From.X, From.Y, To.X, To.Y, FVector2D::Distance(FVector2D(From), To), Found, OutWay.Num(), Looked, Ms, OutOff);
+	return OutWay.IsEmpty() ? 0 : Found;
+}
+
+bool ABSPlayerController::SearchWalkWayAgain(const ACharacter& Hero)
+{
+	if (!WalkRoute.IsValidIndex(WalkRouteNext) || WalkSearchedAgain >= WalkRouteSearchAgain)
+	{
+		return false;
+	}
+	++WalkSearchedAgain;
+	const FVector Feet = Hero.GetActorLocation() - FVector(0.0, 0.0, Hero.GetSimpleCollisionHalfHeight());
+	// To the place he walks to; if that one is not reached (the thing stands on it), to the one after it.
+	for (int32 Skip = 0; Skip < 2 && WalkRoute.IsValidIndex(WalkRouteNext + Skip); ++Skip)
+	{
+		const bool bLastPlace = WalkRouteNext + Skip == WalkRoute.Num() - 1;
+		TArray<FVector2D> Round;
+		double Off = 0.0;
+		const int32 Found = SearchWalkWay(Feet, WalkRoute[WalkRouteNext + Skip], WalkRouteSearchAgainCells, Round, Off);
+		if (Found != 1 && !(Found == 2 && bLastPlace && Off <= WalkRouteSearchNear))
+		{
+			continue;
+		}
+		// The searched places stand for the ones up to its goal; a goal reached stays the way's place.
+		const int32 Gone = Skip + (Found == 2 ? 1 : 0);
+		WalkRoute.RemoveAt(WalkRouteNext, Gone);
+		WalkRouteSearched.RemoveAt(WalkRouteNext, Gone);
+		WalkRoute.Insert(Round, WalkRouteNext);
+		for (int32 Index = 0; Index < Round.Num(); ++Index)
+		{
+			WalkRouteSearched.Insert(true, WalkRouteNext);
+		}
+		WalkTo = FVector(WalkRoute[WalkRouteNext], Hero.GetActorLocation().Z);
+		WalkNearest = FVector::Dist2D(Hero.GetActorLocation(), WalkTo);
+		WalkStuckSeconds = 0.f;
+		WalkRoundSeconds = 0.f;
+		WalkRoundSide = 0;
+		return true;
+	}
+	return false;
 }
 
 void ABSPlayerController::GetWalkRoute(TArray<FVector2D>& Out) const
@@ -893,6 +999,7 @@ void ABSPlayerController::EndWalkOrder(const TCHAR* Why)
 		// The order's point is the way's end, whichever of its places he was walking to.
 		WalkTo = FVector(WalkRoute.Last(), WalkTo.Z);
 		WalkRoute.Reset();
+		WalkRouteSearched.Reset();
 		WalkRouteNext = 0;
 	}
 	WalkEnded = Why;
@@ -920,7 +1027,9 @@ bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, flo
 	const double Speed = Hero.GetVelocity().Size2D();
 	// On a way (a click on the map) every place but the last is passed, not stopped at: the next one is his point.
 	const bool bRoute = WalkRoute.IsValidIndex(WalkRouteNext);
-	if (bRoute && WalkRouteNext + 1 < WalkRoute.Num() && Left <= FMath::Max(static_cast<double>(WalkRoutePass), Speed * 0.25))
+	const bool bSearchedPlace = bRoute && WalkRouteSearched.IsValidIndex(WalkRouteNext) && WalkRouteSearched[WalkRouteNext];
+	if (bRoute && WalkRouteNext + 1 < WalkRoute.Num()
+		&& Left <= (bSearchedPlace ? FMath::Max(static_cast<double>(WalkRouteSearchPass), Speed * 0.1) : FMath::Max(static_cast<double>(WalkRoutePass), Speed * 0.25)))
 	{
 		++WalkRouteNext;
 		WalkTo = FVector(WalkRoute[WalkRouteNext], At.Z);
@@ -983,6 +1092,11 @@ bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, flo
 			WalkRoundSeconds += DeltaTime;
 			if (WalkRoundSeconds > WalkRouteRoundSeconds)
 			{
+				if (SearchWalkWayAgain(Hero))
+				{
+					OutForward = 0.f;
+					return true;
+				}
 				EndWalkOrder(TEXT("way: he finds no way round what stands in it"));
 				return false;
 			}
@@ -1040,6 +1154,11 @@ bool ABSPlayerController::TickWalkOrder(ACharacter& Hero, IBSHeroPawn& Body, flo
 	WalkStuckSeconds = bSlow ? WalkStuckSeconds + DeltaTime * (bWalks ? 1.f : 0.125f) : 0.f;
 	if (WalkStuckSeconds > WalkOrderStuckSeconds)
 	{
+		if (bRoute && SearchWalkWayAgain(Hero))
+		{
+			OutForward = 0.f;
+			return true;
+		}
 		EndWalkOrder(TEXT("way: something is in his way"));
 		return false;
 	}
@@ -1122,6 +1241,11 @@ void ABSPlayerController::BSWalkExpect(const FString& What, const FString& Value
 		bOk = (LeftPlaces > 0) == (FCString::Atoi(*Value) != 0);
 		Is = FString::Printf(TEXT("%d places of a way are left"), LeftPlaces);
 	}
+	else if (What == TEXT("searches"))
+	{
+		bOk = WalkSearches >= FCString::Atoi(*Value);
+		Is = FString::Printf(TEXT("%d ways were searched cell by cell"), WalkSearches);
+	}
 	else if (What == TEXT("rounds"))
 	{
 		bOk = WalkRounds >= FCString::Atoi(*Value);
@@ -1134,7 +1258,7 @@ void ABSPlayerController::BSWalkExpect(const FString& What, const FString& Value
 	}
 	else
 	{
-		Is = TEXT("the check is not known (order, given, ended, near, route, rounds, refused)");
+		Is = TEXT("the check is not known (order, given, ended, near, route, rounds, searches, refused)");
 	}
 	if (bOk)
 	{

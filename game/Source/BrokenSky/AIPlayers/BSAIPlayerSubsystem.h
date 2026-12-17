@@ -629,6 +629,15 @@ class BROKENSKY_API UBSAIPlayerSubsystem : public UTickableWorldSubsystem, publi
 public:
 	static UBSAIPlayerSubsystem* Get(const UObject* WorldContext);
 
+	/**
+	 * The way a hero can walk from From to To, cell by cell of the ground (round a house, through a gate, up a stair), for
+	 * the player's own hero (click to move, ABSPlayerController). The same search the AI players' ways are found with
+	 * (CellWayStep), made at once with a budget of its own, and apart from theirs: what they have found and not found
+	 * before is neither used nor changed, nor are their counts. 1: OutWay reaches To. 2: it ends as near To as a hero can
+	 * get (To is in a wall, or the budget ran out). 0: no way, or no ground at an end. OutMs: what it cost.
+	 */
+	int32 FindPlayerWay(const FVector& From, const FVector& To, int32 MaxCells, TArray<FVector>& OutWay, double* OutMs = nullptr, int32* OutLooked = nullptr) const;
+
 	/** A server's: these names are players' heroes' (the accounts service says which, or one comes in now). An AI player of
 	 *  such a name goes at once and does not come back: the player's hero is never the one who is turned away. */
 	void LeaveNamesTo(const TArray<FString>& PlayersNames);

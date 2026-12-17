@@ -34,6 +34,10 @@ class ABSHeroCharacter;
  * A left click on the open map where no mark is gives an order along the zone's roads (stage 2: the interface finds the
  * way as it finds a quest's route, OrderWalkAlong walks its places one after another). Such a way is not judged when
  * it is given; the ground and the water are looked for just ahead of him as he goes, and the order ends there.
+ * Where a leg of the way leaves the roads for long (stage 3), the way a hero can walk it is searched cell by cell of
+ * the ground, as the AI players' ways are (UBSAIPlayerSubsystem::FindPlayerWay, SearchWalkWay): round a house,
+ * through a gate. A hero stopped on his way has the next stretch searched again from his feet (SearchWalkWayAgain),
+ * a few times an order; the search is his own machine's, at the click and at such a stop.
  *
  * The pointer is shown while no mouse button is held, so the interface can be clicked.
  * For tests the same intent can be set from the console: `BSDrive`, `BSLook`, `BSStop` (BSCheats below).
@@ -150,7 +154,37 @@ public:
 	float WalkRouteRoundMost = 100.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
-	float WalkRouteRoundSeconds = 6.f;
+	float WalkRouteRoundSeconds = 2.5f;
+
+	// ---- Click to move: the way round houses (stage 3)
+
+	/** A leg of a way longer than this is no stretch of a road (their places lie a few metres apart): the way a hero can
+	 *  walk it is searched cell by cell of the ground (UBSAIPlayerSubsystem::FindPlayerWay), round what stands on it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteSearchLeg = 1200.f;
+
+	/** How many cells of the ground (half a metre each) one such search may look at. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "100"))
+	int32 WalkRouteSearchCells = 12000;
+
+	/** And one made as he walks (stopped by a thing: SearchWalkWayAgain): the game stands still for a search's time, and
+	 *  the thing is near. 12000 cells are some 140 ms, these some 30. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "100"))
+	int32 WalkRouteSearchAgainCells = 2500;
+
+	/** A search that ends as near the place asked for as a hero can get (the place is in a house) is taken when its end
+	 *  is this near the place. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteSearchNear = 1500.f;
+
+	/** A searched way's places lie along walls and through gates: each is passed this near, not WalkRoutePass. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	float WalkRouteSearchPass = 60.f;
+
+	/** Stopped on a way by a thing he does not get round, the way from where he stands is searched again, so often
+	 *  in one order. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Controls|Click to move", meta = (ClampMin = "0"))
+	int32 WalkRouteSearchAgain = 3;
 
 	// IBSPlayerKeys: with "Click to move" on, the ground under this point of the picture is where he walks to.
 	virtual bool OrderWalkAtScreen(float X, float Y) override;
@@ -358,6 +392,17 @@ private:
 	/** The places of an order along a way, and which of them he walks to now (WalkTo); empty for an order to one point. */
 	TArray<FVector2D> WalkRoute;
 	int32 WalkRouteNext = 0;
+	/** Which of the way's places a search put there (passed at WalkRouteSearchPass). */
+	TArray<bool> WalkRouteSearched;
+	/** The way a hero can walk from one place to another by the cell search: 1 it reaches To, 2 it ends OutOff cm short
+	 *  of it (as near as he can get), 0 none (or no search to ask). OutWay: its places after From. */
+	int32 SearchWalkWay(const FVector& From, const FVector2D& To, int32 Cells, TArray<FVector2D>& OutWay, double& OutOff) const;
+	/** Stopped on a way: the way from where he stands to the place he walks to (or the one after) is searched and put
+	 *  into the way. False: none, or searched too often. */
+	bool SearchWalkWayAgain(const ACharacter& Hero);
+	int32 WalkSearchedAgain = 0;
+	/** How many searches the ways walked so far were given (a test asks). */
+	int32 WalkSearches = 0;
 	/** The side he goes round a thing in his way by now (-1 left, 1 right, 0 none), kept while the thing is there. */
 	int32 WalkRoundSide = 0;
 	float WalkRoundSeconds = 0.f;

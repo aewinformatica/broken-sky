@@ -1,0 +1,6 @@
+# Click to move online: the second client of Tools/Online/run_online.ps1 -Test online_click_move. Vaenor's hero stands
+# where he joined and does nothing: his machine is the third that must have Saelis at the windmill (the first client's
+# BSNetSee).
+2.0 EnableCheats
+3.0 BSNetWatch 0
+130.0 quit

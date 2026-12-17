@@ -1,0 +1,27 @@
+# Click to move online: the walk order is the player's own input (his client walks his hero as the keys do, the server
+# hears nothing new), and the way round houses is searched on his own machine with the search the AI players' ways
+# are found with, which a joined client has without their crowd. Two heroes join one server; this one (Saelis), where he
+# joined in Dawnglade, switches "Click to move" on, opens the map and clicks the windmill, some 200 to 300 m away: off the roads
+# and in a house. He must be given an order with a searched way, walk it and stand at the mill's door, on the server and
+# on the second client as on his own machine (BSNetSee).
+# Played by the FIRST client of Tools/Online/run_online.ps1, never by run_game.ps1:
+#   pwsh -File Tools/Online/run_online.ps1 -Test online_click_move -Port 7793
+# What a pass needs: run_online.ps1's PASS (no error line in the three logs: every BSWalkExpect is a yes) and the
+# BSNetSee lines the same on the three machines.
+2.0 EnableCheats
+3.0 BSNetWatch 0
+25.0 BSWhere
+25.2 BSClickToMove 1
+25.5 BSUIKey M
+26.5 BSUIMapClickAt -153000 47500
+27.0 BSWalkExpect given 1
+27.1 BSWalkExpect route 1
+27.2 BSWalkExpect searches 1
+27.6 BSUIKey M
+60.0 BSWhere
+120.0 BSWalkExpect ended arrived
+120.1 BSWalkExpect near 100
+120.2 BSWhere
+121.0 BSNetSee at_the_windmill who=Saelis x_over=-153400 x_under=-152000 y_over=47000 y_under=48500
+123.0 BSNetShot online_click_move_1_at_the_windmill
+125.0 quit

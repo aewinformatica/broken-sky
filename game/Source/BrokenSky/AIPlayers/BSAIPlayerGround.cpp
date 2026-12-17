@@ -3264,6 +3264,75 @@ int32 UBSAIPlayerSubsystem::FindCellWay(const FVector& From, const FVector& To, 
 	return Search.Result;
 }
 
+int32 UBSAIPlayerSubsystem::FindPlayerWay(const FVector& From, const FVector& To, int32 MaxCells, TArray<FVector>& OutWay, double* OutMs, int32* OutLooked) const
+{
+	OutWay.Reset();
+	if (OutMs)
+	{
+		*OutMs = 0.0;
+	}
+	if (OutLooked)
+	{
+		*OutLooked = 0;
+	}
+	if (!Settings)
+	{
+		return 0;
+	}
+	FCellWaySearch Search;
+	int32 Known = 0;
+	TArray<FVector> Ignored;
+	// (False with a key: a way of the AI players' own for these ends, found with their budget. It is not this search's.)
+	if (!CellWayEnds(From, To, Search, Known, Ignored) && Search.Key == 0)
+	{
+		return 0;   // no ground at an end
+	}
+	// The AI players' own: put back as it was when the search is over (IsShutIn's way).
+	const FCellWay* Before = CellWays.Find(Search.Key);
+	const TOptional<FCellWay> Kept = Before ? TOptional<FCellWay>(*Before) : TOptional<FCellWay>();
+	const bool bUnreached = UnreachedGoals.Remove(Search.GoalKey) > 0;
+	const int32 WasSearched = CellWaysSearched;
+	const int32 WasFailed = CellWaysFailed;
+	const double WasMs = CellWayMs;
+	const double WasWorstMs = CellWayWorstMs;
+	const double WasTickMs = TickCellMs;
+	const int32 WasTickCells = TickCells;
+	CellWayBegin(Search, MaxCells);
+	CellWayStep(Search, 0.0);
+	if (Kept.IsSet())
+	{
+		CellWays.Add(Search.Key, Kept.GetValue());
+	}
+	else
+	{
+		CellWays.Remove(Search.Key);
+	}
+	if (bUnreached)
+	{
+		UnreachedGoals.Add(Search.GoalKey);
+	}
+	else
+	{
+		UnreachedGoals.Remove(Search.GoalKey);
+	}
+	CellWaysSearched = WasSearched;
+	CellWaysFailed = WasFailed;
+	CellWayMs = WasMs;
+	CellWayWorstMs = WasWorstMs;
+	TickCellMs = WasTickMs;
+	TickCells = WasTickCells;
+	if (OutMs)
+	{
+		*OutMs = Search.Ms;
+	}
+	if (OutLooked)
+	{
+		*OutLooked = Search.Looked;
+	}
+	OutWay = MoveTemp(Search.Way);
+	return Search.Result;
+}
+
 int32 UBSAIPlayerSubsystem::AskCellWay(const FVector& From, const FVector& To, int32 MaxCells, TArray<FVector>& OutWay)
 {
 	if (!bWaySearchesSpread)
