@@ -1,0 +1,42 @@
+# The admin panel online (stage 1: the panel and its places). Joined to a server the world is the server's: the panel
+# opens with F1 only where the tests' words are heard (this game and the server started with -BSNetTests), on its
+# Places page, and a place's button asks the server, which finds the ground by the panel's own rule and puts the hero
+# there (the word "devplace", UBSDevSubsystem::PlaceForClient). Two heroes join one server; this one (Saelis):
+#  1. F1: the panel is open, on Places. "Highcrown court" (a deck's top, far across the zone): the panel shuts, the
+#     server puts him there, and he stands there on the server and on the second client as on his own machine.
+#  2. "Foot of the Great Fall" (open land near a point): the same.
+#  3. A button of another page ("Level 10", Progression) is single player's: pressed, it changes nothing (the log says
+#     "is for single player"), and he stands where he stood.
+# Played by the FIRST client of Tools/Online/run_online.ps1, never by run_game.ps1:
+#   pwsh -File Tools/Online/run_online.ps1 -Test online_dev_place -Port 7794
+# What a pass needs: run_online.ps1's PASS (no error line in the three logs: every BSDevExpect is a yes, every
+# BSDevClick taken) and the BSNetSee lines the same on the three machines.
+2.0 EnableCheats
+3.0 BSNetWatch 0
+25.0 BSWhere
+25.2 BSUIKey F1
+25.8 BSDevExpect panel 1
+25.9 BSDevExpect page Places
+26.2 BSNetShot online_dev_place_1_panel
+27.0 BSDevClick Highcrown court
+33.0 BSDevExpect panel 0
+33.1 BSDevExpect at gate_court 5
+33.2 BSWhere
+33.5 BSNetSee at_highcrown_court who=Saelis x_over=87700 x_under=88800 y_over=-37600 y_under=-36400
+35.5 BSNetShot online_dev_place_2_highcrown_court
+37.0 BSUIKey F1
+37.6 BSDevClick Foot of the Great Fall
+43.6 BSDevExpect panel 0
+43.7 BSDevExpect at great_fall 5
+43.8 BSWhere
+44.0 BSNetSee at_great_fall who=Saelis x_over=63500 x_under=68700 y_over=-5400 y_under=-200
+46.0 BSNetShot online_dev_place_3_great_fall
+47.5 BSUIKey F1
+48.1 BSDevClick Progression
+48.7 BSDevClick Level 10
+49.5 BSNetShot online_dev_place_4_single_player_only
+50.5 BSDevExpect at great_fall 5
+50.6 BSNetSee still_at_great_fall who=Saelis x_over=63500 x_under=68700 y_over=-5400 y_under=-200
+52.6 BSUIKey F1
+53.2 BSDevExpect panel 0
+54.0 quit

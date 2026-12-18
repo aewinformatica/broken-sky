@@ -1,4 +1,5 @@
 #include "BSNetPlayerComponent.h"
+#include "DevTools/BSDevSubsystem.h"
 #include "BSAIPlayerSubsystem.h"
 #include "BSNetCheater.h"
 #include "BSGameSettings.h"
@@ -1190,6 +1191,18 @@ void UBSNetPlayerComponent::ServerTest_Implementation(const FString& Verb, const
 			UE_LOG(LogBrokenSky, Error, TEXT("Online: a test asked the server to keep a hero alive ('undying %s'): it wants 1 or 0, and a hero"), *Args.Left(80));
 		}
 	}
+	else if (Verb == TEXT("devplace"))
+	{
+		// A place of the admin panel's, asked for by this player's own panel: the ground is found here, by the panel's
+		// rule, and his hero put on it; his client is told either way (UBSDevSubsystem::PlaceForClient).
+		float Yaw = 0.f;
+		FString Line;
+		if (UBSDevSubsystem::PlaceForClient(World, Controller->GetCharacter(), Args, Yaw, Line))
+		{
+			ClientPlaced(Yaw);
+		}
+		ClientLine(Line);
+	}
 	else if (Verb == TEXT("place") || Verb == TEXT("placeother"))
 	{
 		// This client's own hero, or the other player's (so that one test script can set the scene for both).
@@ -1912,6 +1925,14 @@ void UBSNetPlayerComponent::ClientSnapshotsWritten_Implementation(const FString&
 
 void UBSNetPlayerComponent::ClientLine_Implementation(const FString& Line)
 {
+	// The answer to this player's admin panel (a place it asked the server for).
+	if (Line.StartsWith(TEXT("BSDev online ")))
+	{
+		if (UBSDevSubsystem* Dev = UBSDevSubsystem::Get(this))
+		{
+			Dev->OnServerLine(Line);
+		}
+	}
 	// A check the server answered with NO is an error here too: a test reads its own log.
 	if (Line.Contains(TEXT(": NO")))
 	{

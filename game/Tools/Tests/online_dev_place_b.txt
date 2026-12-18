@@ -1,0 +1,10 @@
+# The admin panel online, the second client (Vaenor): he only stands in the world, so that what the first client's
+# panel asks of the server is seen from another machine too (online_dev_place_a.txt has the steps).
+2.0 EnableCheats
+3.0 BSNetWatch 0
+# The places are kilometres apart and a client is told only of heroes near its own: he goes ahead of Saelis (the tests'
+# own word, BSNetPlace) to stand a few metres from each place, and so sees him arrive.
+22.0 BSNetPlace 88664 -36992 ground 180
+36.5 BSNetPlace 65734 -2603 ground -27
+# He stays well past the first client's last step (54 s): a long frame there must not find him gone.
+100.0 quit

@@ -203,7 +203,27 @@ public:
 	bool IsAnswerBad() const { return bAnswerBad; }
 	/** While a teleport waits for its place or the queue runs: what it is doing, else empty. */
 	FString DescribeBusy() const;
-	bool IsBusy() const { return Hold.bActive || bCoverPending || bWaitFoot || Queue.Num() > 0 || WaitLeft > 0.f; }
+	bool IsBusy() const { return Hold.bActive || bCoverPending || bOnlineAsked || bWaitFoot || Queue.Num() > 0 || WaitLeft > 0.f; }
+
+	// ------------------------------------------------------------------ online (stage 1: the panel and its places)
+
+	/**
+	 * Joined to a server the world is the server's, and the panel does only what the server is asked for: a place
+	 * (the server finds the ground by the panel's own rule and puts the hero there, the tests' word "devplace"). It
+	 * opens only where the tests' words are heard: this game and the server both started with -BSNetTests
+	 * (FBSNetTools::TestsAllowed), never in a public build. Every other button is shown and cannot be pressed.
+	 */
+	bool IsOnline() const;
+	bool IsOnlineAllowed() const;
+	/** Whether a button's line (`BSDev ...`) is one the panel runs when joined to a server. */
+	bool IsLineOnline(const FString& Line) const;
+	/** On the server, for the word "devplace" of a client's panel (id x y yaw land|top|exact z look lookx looky): puts
+	 *  this player's hero on the ground there. OutLine is the answer for his client (OnServerLine), given either way. */
+	static bool PlaceForClient(UWorld* World, ACharacter* Hero, const FString& Args, float& OutYaw, FString& OutLine);
+	/** On the client: a line of the server's that begins "BSDev online", the answer to this panel's request. */
+	void OnServerLine(const FString& Line);
+	/** The panel's rule for the ground of a place, in any world and for any hero (FindGround: this world's and player's). */
+	static bool FindGroundFor(const UWorld* World, const ACharacter* Hero, const FBSDevPlace& Place, FVector& OutGround, float& OutAway, bool& bOutOpen);
 	/** The interface subsystem's scale (screen pixels a design pixel) and the window's size in design pixels. */
 	float GetDesignScale() const;
 	FVector2f GetWindowSize() const;
@@ -367,6 +387,12 @@ private:
 	FVector2D LastTarget = FVector2D::ZeroVector;
 	float LastTargetCm = 0.f;
 	int32 NextHoldId = 0;
+	/** Joined to a server: the place the server was asked for and has not answered yet (TeleportOnline, OnServerLine). */
+	void TeleportOnline(const FBSDevPlace& Place);
+	bool bOnlineAsked = false;
+	int32 OnlineId = 0;
+	double OnlineAsked = 0.0;
+	FBSDevPlace OnlinePlace;
 	int32 PendingId = 0;
 	/** The body the loading screen's move was asked for: another body gives the move up at once. */
 	TWeakObjectPtr<ACharacter> PendingPawn;

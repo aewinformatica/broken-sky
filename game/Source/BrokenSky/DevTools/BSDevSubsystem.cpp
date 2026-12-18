@@ -16,6 +16,10 @@
 #include "BSGameSettings.h"
 #include "BSGlideComponent.h"
 #include "BSHeroCharacter.h"
+#include "BSHeroMovementComponent.h"
+#include "BSNet.h"
+#include "BSNetPlayerComponent.h"
+#include "BSNetTools.h"
 #include "BSLoadingSubsystem.h"
 #include "BSMountComponent.h"
 #include "BSMouseWatch.h"
@@ -362,6 +366,12 @@ void UBSDevSubsystem::Tick(float DeltaTime)
 	{
 		Bind();
 	}
+	if (bOnlineAsked && BSDev::Clock() - OnlineAsked > 6.0)
+	{
+		bOnlineAsked = false;
+		LastPlace = NAME_None;
+		Say(FString::Printf(TEXT("%s: the server did not answer; it moves a hero for the panel only when it was started for tests (-BSNetTests)"), *OnlinePlace.Name), true);
+	}
 	if (bCoverPending)
 	{
 		// The loading screen has the move. Another body gives it up at once (a body switched away and back must not pass,
@@ -580,7 +590,17 @@ void UBSDevSubsystem::SetPanelOpen(bool bOpen, const FString& Why)
 	if (bOpen)
 	{
 		const UBSUISubsystem* UI = UBSUISubsystem::Get(this);
-		if (GetWorld()->GetNetMode() != NM_Standalone || (UI && UI->GetModel().bTitle) || UBSLoadingSubsystem::IsShowing(this)) return;
+		if ((UI && UI->GetModel().bTitle) || UBSLoadingSubsystem::IsShowing(this)) return;
+		if (GetWorld()->GetNetMode() != NM_Standalone)
+		{
+			// Joined to a server: only in a game started for tests, whose server hears the panel's words (IsOnlineAllowed).
+			if (!IsOnline() || !IsPanelAllowed()) return;
+			if (!IsOnlineAllowed())
+			{
+				Say(TEXT("Online the admin panel opens only in a game started for tests (-BSNetTests), on a server started so"), true);
+				return;
+			}
+		}
 	}
 	if (bOpen && !IsPanelAllowed())
 	{
@@ -594,6 +614,8 @@ void UBSDevSubsystem::SetPanelOpen(bool bOpen, const FString& Why)
 		return;
 	}
 	const bool bChanged = bOpen != bPanelOpen;
+	// Online the panel has its places and nothing else yet: it opens on them.
+	if (bOpen && bChanged && IsOnline()) Page = PageByWord(TEXT("Places"));
 	if (bOpen && bChanged && Page == PageByWord(TEXT("Heroes"))) RefreshRoster();
 	if (bOpen && bChanged && Page == PageByWord(TEXT("Weapons"))) RefreshGear();
 	bPanelOpen = bOpen;
@@ -756,11 +778,27 @@ void UBSDevSubsystem::Press(const FBSDevButton& Button)
 	{
 		UE_LOG(LogBrokenSky, Display, TEXT("BSDev: the button '%s' (page %s): %s"), *Button.Label, *PageName(Page), *Button.Line);
 	}
+	if (IsOnline())
+	{
+		// Joined to a server: only what the server is asked for (a place); the line is run here, not through the console
+		// (a client has the console's cheats only after EnableCheats).
+		if (!IsLineOnline(Button.Line))
+		{
+			Say(FString::Printf(TEXT("'%s' is for single player; online the panel has its places"), *Button.Label), true);
+			return;
+		}
+		Run(Button.Line.TrimStartAndEnd().Mid(6));
+		return;
+	}
 	Console(Button.Line);
 }
 
 FString UBSDevSubsystem::DescribeBusy() const
 {
+	if (bOnlineAsked)
+	{
+		return FString::Printf(TEXT("Going to %s: asked of the server..."), *OnlinePlace.Name);
+	}
 	if (Hold.bActive || bCoverPending)
 	{
 		return FString::Printf(TEXT("Going to %s: waiting for the place to load..."), bCoverPending ? *PendingName : *Hold.Place.Name);
@@ -1475,6 +1513,12 @@ void UBSDevSubsystem::Teleport(const FBSDevPlace& Place)
 		Say(TEXT("There is no hero to move"), true);
 		return;
 	}
+	if (GetWorld()->GetNetMode() != NM_Standalone)
+	{
+		// The world is the server's: it is asked to put him there.
+		TeleportOnline(Place);
+		return;
+	}
 	if (Hold.bActive || bCoverPending)
 	{
 		CancelHold(TEXT("another place was asked for"));
@@ -1645,8 +1689,11 @@ void UBSDevSubsystem::BeginHold(const FBSDevPlace& Place)
 
 bool UBSDevSubsystem::FindGround(const FBSDevPlace& Place, FVector& OutGround, float& OutAway, bool& bOutOpen) const
 {
-	const UWorld* World = GetWorld();
-	const ACharacter* Hero = GetHero();
+	return FindGroundFor(GetWorld(), GetHero(), Place, OutGround, OutAway, bOutOpen);
+}
+
+bool UBSDevSubsystem::FindGroundFor(const UWorld* World, const ACharacter* Hero, const FBSDevPlace& Place, FVector& OutGround, float& OutAway, bool& bOutOpen)
+{
 	if (!World || !Hero)
 	{
 		return false;
@@ -1838,6 +1885,198 @@ void UBSDevSubsystem::FaceView(const FBSDevPlace& Place, const FVector& Feet)
 	DevBody(Hero)->SetFacingYaw(Yaw);
 	Hero->SetActorRotation(FRotator(0.f, Yaw, 0.f));
 	Controller->SetControlRotation(FRotator(Place.Pitch, Yaw, 0.f));
+}
+
+// ---------------------------------------------------------------------------------------------- online
+
+bool UBSDevSubsystem::IsOnline() const
+{
+	return FBSNet::IsJoinedClient(GetWorld());
+}
+
+bool UBSDevSubsystem::IsOnlineAllowed() const
+{
+	return IsOnline() && IsPanelAllowed() && FBSNetTools::TestsAllowed();
+}
+
+bool UBSDevSubsystem::IsLineOnline(const FString& Line) const
+{
+	const FString Trimmed = Line.TrimStartAndEnd();
+	if (!Trimmed.StartsWith(TEXT("BSDev "), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
+	const TArray<FString> W = BSDev::Words(Trimmed.Mid(6));
+	const FString Verb = W.IsValidIndex(0) ? W[0].ToLower() : FString();
+	if (Verb == TEXT("panel") || Verb == TEXT("page") || Verb == TEXT("goto") || Verb == TEXT("status"))
+	{
+		return true;
+	}
+	// A place: one the server can find ground at; a quest's thing (its own line) is single player's.
+	FName Id;
+	if (Verb == TEXT("place") && W.IsValidIndex(1))
+	{
+		Id = FName(*W[1]);
+	}
+	else if (Verb == TEXT("record") && W.Num() >= 3 && W[1] == TEXT("visit") && FeaturedPlaces.Contains(FName(*W[2])))
+	{
+		Id = FName(*W[2]);
+	}
+	if (Id.IsNone())
+	{
+		return false;
+	}
+	const FBSDevPlace* Place = FindPlace(Id);
+	return !Place || Place->Line.IsEmpty();
+}
+
+void UBSDevSubsystem::TeleportOnline(const FBSDevPlace& Place)
+{
+	ACharacter* Hero = GetHero();
+	UBSNetPlayerComponent* Part = UBSNetPlayerComponent::Local(GetWorld());
+	if (!Hero || !Part || !IsOnlineAllowed())
+	{
+		Say(TEXT("Online the admin panel moves a hero only in a game started for tests (-BSNetTests), on a server started so"), true);
+		return;
+	}
+	if (!Place.Line.IsEmpty())
+	{
+		Say(FString::Printf(TEXT("%s: a quest's thing, for single player"), *Place.Name), true);
+		return;
+	}
+	const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero);
+	const UBSGlideComponent* Glide = Hero->FindComponentByClass<UBSGlideComponent>();
+	if (Unit && Unit->IsDead())
+	{
+		Say(FString::Printf(TEXT("%s: he is dead; online the panel moves a living hero"), *Place.Name), true);
+		return;
+	}
+	if (!IsOnFoot(Hero) || (Glide && Glide->IsGliding()))
+	{
+		Say(FString::Printf(TEXT("%s: online the panel moves a hero on his feet; get off the mount or land first"), *Place.Name), true);
+		return;
+	}
+	OnlinePlace = Place;
+	OnlineId = ++NextHoldId;
+	OnlineAsked = BSDev::Clock();
+	bOnlineAsked = true;
+	const TCHAR* Ground = Place.Ground == EBSDevGround::Top ? TEXT("top") : Place.Ground == EBSDevGround::Exact ? TEXT("exact") : TEXT("land");
+	Part->ServerTest(TEXT("devplace"), FString::Printf(TEXT("%d %.1f %.1f %.1f %s %.1f %d %.1f %.1f"), OnlineId, Place.At.X, Place.At.Y, Place.Yaw, Ground, Place.Z,
+		Place.bLook ? 1 : 0, Place.Look.X, Place.Look.Y));
+	Say(FString::Printf(TEXT("Going to %s: asked of the server"), *Place.Name));
+}
+
+bool UBSDevSubsystem::PlaceForClient(UWorld* World, ACharacter* Hero, const FString& Args, float& OutYaw, FString& OutLine)
+{
+	// The words are a client's: every number must be one, and finite, before anything is made of it.
+	TArray<FString> P;
+	Args.Left(256).ParseIntoArrayWS(P);
+	const int32 Id = P.IsValidIndex(0) && P[0].IsNumeric() ? FCString::Atoi(*P[0]) : 0;
+	auto Refuse = [&OutLine, Id](const TCHAR* Why)
+	{
+		OutLine = FString::Printf(TEXT("BSDev online %d: refused, %s"), Id, Why);
+		return false;
+	};
+	UBSHeroMovementComponent* Move = Hero ? Hero->FindComponentByClass<UBSHeroMovementComponent>() : nullptr;
+	if (!World || !Hero || !Move || !Hero->GetCapsuleComponent())
+	{
+		return Refuse(TEXT("the server has no hero of his to move"));
+	}
+	bool bWords = P.Num() == 9 && (P[4] == TEXT("land") || P[4] == TEXT("top") || P[4] == TEXT("exact"));
+	for (int32 Index = 0; bWords && Index < P.Num(); ++Index)
+	{
+		bWords = Index == 4 || (P[Index].IsNumeric() && FMath::IsFinite(FCString::Atod(*P[Index])));
+	}
+	if (!bWords)
+	{
+		return Refuse(TEXT("the words are not a place's"));
+	}
+	const UBSCombatComponent* Unit = UBSCombatSubsystem::GetCombatOf(Hero);
+	const UBSMountComponent* Mount = Hero->FindComponentByClass<UBSMountComponent>();
+	const UBSGlideComponent* Glide = Hero->FindComponentByClass<UBSGlideComponent>();
+	if (Unit && Unit->IsDead())
+	{
+		return Refuse(TEXT("he is dead"));
+	}
+	if ((Mount && Mount->GetState() != EBSMountState::OnFoot) || (Glide && Glide->IsGliding()))
+	{
+		return Refuse(TEXT("he is not on his feet (a mount, a wing)"));
+	}
+	const double Edge = UE_OLD_HALF_WORLD_MAX;
+	auto Bounded = [Edge, &P](int32 Index) { return FMath::Clamp(FCString::Atod(*P[Index]), -Edge, Edge); };
+	FBSDevPlace Place;
+	Place.Id = TEXT("online");
+	Place.At = FVector2D(Bounded(1), Bounded(2));
+	Place.Yaw = FRotator::NormalizeAxis(FCString::Atof(*P[3]));
+	Place.Ground = P[4] == TEXT("top") ? EBSDevGround::Top : P[4] == TEXT("exact") ? EBSDevGround::Exact : EBSDevGround::Land;
+	Place.Z = static_cast<float>(Bounded(5));
+	Place.bLook = FCString::Atoi(*P[6]) != 0;
+	Place.Look = FVector(Bounded(7), Bounded(8), 0.0);
+	// The ground by the panel's own rule (open land near the point, a deck's top, a height), found in the server's world.
+	FVector Ground = FVector::ZeroVector;
+	float Away = 0.f;
+	bool bOpen = false;
+	const float Allowed = Place.Ground == EBSDevGround::Land ? UBSDevSettings::Get()->OpenGroundSearchCm + 100.f : 100.f;
+	if (!FindGroundFor(World, Hero, Place, Ground, Away, bOpen) || FVector2D::Distance(FVector2D(Ground.X, Ground.Y), Place.At) > Allowed)
+	{
+		return Refuse(TEXT("no ground to stand on near the point"));
+	}
+	float Yaw = Place.Yaw;
+	if (Place.bLook)
+	{
+		Yaw = static_cast<float>(FVector(Place.Look.X - Ground.X, Place.Look.Y - Ground.Y, 0.0).Rotation().Yaw);
+	}
+	else if (Away > 300.f)
+	{
+		// Put away from the place's point: he looks back at it.
+		Yaw = static_cast<float>(FVector(Place.At.X - Ground.X, Place.At.Y - Ground.Y, 0.0).Rotation().Yaw);
+	}
+	const FVector From = Hero->GetActorLocation();
+	Move->ServerPlace(Ground + FVector(0.0, 0.0, Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.0), Yaw);
+	OutYaw = Yaw;
+	OutLine = FString::Printf(TEXT("BSDev online %d: there x=%.0f y=%.0f z=%.0f yaw=%.1f away=%.0f open=%d"), Id, Ground.X, Ground.Y, Ground.Z, Yaw, Away, bOpen ? 1 : 0);
+	UE_LOG(LogBrokenSky, Display, TEXT("Online: the server put %s on the ground at x=%.0f y=%.0f z=%.0f yaw=%.0f, from x=%.0f y=%.0f z=%.0f (the admin panel asked for it)"), *IBSHeroPawn::NameOf(Hero),
+		Ground.X, Ground.Y, Ground.Z, Yaw, From.X, From.Y, From.Z);
+	return true;
+}
+
+void UBSDevSubsystem::OnServerLine(const FString& Line)
+{
+	static const FString Head(TEXT("BSDev online "));
+	FString IdText;
+	FString Said;
+	if (!Line.StartsWith(Head) || !Line.Mid(Head.Len()).Split(TEXT(": "), &IdText, &Said) || !bOnlineAsked || FCString::Atoi(*IdText) != OnlineId)
+	{
+		return;   // (an answer to a request given up or replaced)
+	}
+	bOnlineAsked = false;
+	if (!Said.StartsWith(TEXT("there")))
+	{
+		LastPlace = NAME_None;
+		Say(FString::Printf(TEXT("%s: the server moved nobody (%s)"), *OnlinePlace.Name, *Said), true);
+		return;
+	}
+	double X = 0.0, Y = 0.0, Z = 0.0;
+	float Away = 0.f;
+	int32 Open = 1;
+	FParse::Value(*Said, TEXT("x="), X);
+	FParse::Value(*Said, TEXT("y="), Y);
+	FParse::Value(*Said, TEXT("z="), Z);
+	FParse::Value(*Said, TEXT("away="), Away);
+	FParse::Value(*Said, TEXT("open="), Open);
+	LastPlace = OnlinePlace.Id;
+	LastFeet = FVector(X, Y, Z);
+	LastTarget = OnlinePlace.At;
+	LastTargetCm = OnlinePlace.Ground == EBSDevGround::Land ? UBSDevSettings::Get()->OpenGroundSearchCm + 100.f : 100.f;
+	if (APlayerController* Controller = GetController())
+	{
+		// (The way he faces came with the server's placing; the camera's pitch is the place's own.)
+		Controller->SetControlRotation(FRotator(OnlinePlace.Pitch, Controller->GetControlRotation().Yaw, 0.f));
+	}
+	const float FromPoint = static_cast<float>(FVector2D::Distance(FVector2D(X, Y), OnlinePlace.At));
+	Say(FString::Printf(TEXT("%s: there, %s (the server put him)"), *OnlinePlace.Name,
+		FromPoint < 50.f ? TEXT("on its point") : *FString::Printf(TEXT("%s %.0f m from its point"), Open ? TEXT("open ground") : TEXT("the land"), FromPoint / 100.f)));
+	UE_LOG(LogBrokenSky, Display, TEXT("BSDev place %s: x=%.0f y=%.0f z=%.0f (online)"), *OnlinePlace.Id.ToString(), X, Y, Z);
 }
 
 // ---------------------------------------------------------------------------------------------- god, flight, speed
@@ -2724,9 +2963,16 @@ bool UBSDevSubsystem::PrepareHero(int32 Level, bool bWeapons, bool bPaddock)
 bool UBSDevSubsystem::RecordingAction(const TArray<FString>& Words)
 {
 	ACharacter* Hero = GetHero();
-	if (!Hero || GetWorld()->GetNetMode() != NM_Standalone || Words.Num() < 2 || !IsPanelAllowed()) return false;
+	if (!Hero || Words.Num() < 2 || !IsPanelAllowed()) return false;
 	const FString& Action = Words[1];
 	const FString Value = Words.IsValidIndex(2) ? Words[2] : FString();
+	if (GetWorld()->GetNetMode() != NM_Standalone)
+	{
+		// Joined to a server: a visit to a place is the one action yet, and the server makes the move.
+		if (!IsOnlineAllowed() || Action != TEXT("visit") || !FeaturedPlaces.Contains(FName(*Value)) || IsBusy()) return false;
+		SetPanelOpen(false, TEXT("visit"));
+		return Run(TEXT("place ") + Value);
+	}
 	if (Action == TEXT("body") || Action == TEXT("sex") || Action == TEXT("role") || Action == TEXT("saved") || Action == TEXT("ride"))
 	{
 		return SwitchHero(Action, Value);
@@ -3068,6 +3314,20 @@ void UBSDevSubsystem::BuildPage(int32 InPage, TArray<FBSDevSection>& Out) const
 		Grid(TEXT("Ten stories"), TourIntro, Scenes, 2);
 		break;
 	}
+	}
+	if (IsOnline())
+	{
+		// Joined to a server: what the server is not asked for yet is shown, and cannot be pressed.
+		for (FBSDevSection& Section : Out)
+		{
+			for (FBSDevRow& Row : Section.Rows)
+			{
+				for (FBSDevButton& Made : Row.Buttons)
+				{
+					Made.bEnabled = Made.bEnabled && IsLineOnline(Made.Line);
+				}
+			}
+		}
 	}
 }
 

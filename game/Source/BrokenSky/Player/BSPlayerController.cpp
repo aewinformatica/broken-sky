@@ -394,9 +394,11 @@ void ABSPlayerController::TickTestScript(float DeltaTime)
 bool ABSPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (Params.Key == UBSDevSettings::Get()->OpenKey && UBSDevSubsystem::IsPanelAllowed()
-		&& IsLocalController() && GetNetMode() == NM_Standalone)
+		&& IsLocalController())
 	{
-		if (UBSDevSubsystem* Dev = UBSDevSubsystem::Get(this))
+		// Single player, or joined to a server (there the panel itself says whether it may open: -BSNetTests).
+		UBSDevSubsystem* Dev = UBSDevSubsystem::Get(this);
+		if (Dev && (GetNetMode() == NM_Standalone || Dev->IsOnline()))
 		{
 			if (Params.Event == IE_Pressed)
 			{
