@@ -443,7 +443,7 @@
  "Click to move": "Clic para moverse",
  "Click to move: a left click on the ground walks there": "Clic para moverse: un clic izquierdo en el suelo te lleva hasta allí",
  "A left click on open ground walks your hero there in a straight line.": "Un clic izquierdo en terreno despejado lleva a tu héroe hasta allí en línea recta.",
- "A left click on an empty place of the map walks him there along the roads.": "Un clic izquierdo en un lugar vacío del mapa lo lleva hasta allí por los caminos.",
+ "A left click on the map, on a mark or an empty place, walks him there along the roads.": "Un clic izquierdo en el mapa, sobre una marca o un lugar vacío, lo lleva hasta allí por los caminos.",
  "Any movement key, or steering with the right mouse button, stops him.": "Cualquier tecla de movimiento, o dirigirlo con el botón derecho del ratón, lo detiene.",
  "Aiming": "Puntería",
  "Classic: with a target": "Clásico: con objetivo",

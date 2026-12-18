@@ -7,15 +7,16 @@
 #     ground's way is searched.
 #  3. A click on the Riftway beyond Dawnglade's stream bridge, 100 m from the square: an order along a way. The way is
 #     drawn on the map and on the minimap; he walks it with the map shut and arrives.
-#  4. A click on a mark is the mark's, as before: no order.
-#  5. A way back to the stream bridge, and a hand on him: a step back ends the whole order.
+#  4. A click on a mark (a trader on the square) is the mark's as before, and an order too: he walks back to the
+#     square and stops at her stall's counter, where he can talk to her.
+#  5. A way to the stream bridge again, and a hand on him: a step back ends the whole order.
 #  6. A thing that stands in a way (the notice board) is gone round.
 #  7. Deep water ahead of him ends an order along a way (the river above the falls).
 #  8. A place off the roads and in a house (the windmill): the way a hero can walk there is searched cell by cell of the
 #     ground, as the AI players' ways are (UBSAIPlayerSubsystem::FindPlayerWay); he goes round the guild hall's door.
 # TEST'S HANDS, a player has none of these: BSClickToMove (the switch; a test saves nothing), BSUIMapClickAt and
 # BSUIMapClick (the mouse on the map), BSUIWheel (the wheel), BSDrive (the keys), BSDev goto, BSWalkWay (a way of one place).
-# Every BSWalkExpect line writes an Error when it is not so. About 170 seconds; pictures Saved/Tests/click_move_map_*.png.
+# Every BSWalkExpect line writes an Error when it is not so. About 200 seconds; pictures Saved/Tests/click_move_map_*.png.
 # The window is the test's: a real click in it while it runs is a click in the game.
 # Run: pwsh -File Tools/run_game.ps1 -Test Tools/Tests/click_move_map.txt -Map /Game/BrokenSky/Maps/L_Zone -TimeoutSeconds 420
 5.0 BSUIScale 1
@@ -55,54 +56,62 @@
 36.3 BSWhere
 36.5 shot click_move_map_03_arrived
 
-# 4. A mark keeps its click (Ossenka, a trader on the square): no order.
+# 4. A mark keeps its click and gives an order (Ossenka, a trader on the square, 100 m back): he stops short of her.
 37.0 BSUIKey M
 37.8 BSUIWheel map 0.172 0.708 8
 38.8 BSUIMapClick Ossenka
-39.2 BSWalkExpect given 2
-39.3 BSWalkExpect order 0
+39.2 BSWalkExpect given 3
+39.3 BSWalkExpect route 1
+39.6 BSUIKey M
+# Her stall's counter stands between them: the order ends there, a step from its point, where he can talk to her.
+68.0 BSWalkExpect ended way
+68.1 BSWalkExpect near 200
+68.2 BSWhere
+68.4 shot click_move_map_08_at_the_trader
+68.6 BSUIKey M
+69.0 BSUIWheel map 0.172 0.708 8
 
-# 5. The way back to the stream bridge, and a step back with the map shut: the order is over.
-39.4 BSUIMapClickAt -132000 52500
-39.9 BSWalkExpect given 3
-40.0 BSWalkExpect route 1
-40.2 BSUIKey M
-42.0 BSDrive -1 0 0 0.4
-42.8 BSWalkExpect ended hand
-42.9 BSWalkExpect route 0
-43.0 BSWhere
+# 5. A way out to the stream bridge again, and a step back with the map shut: the order is over.
+70 BSUIMapClickAt -132000 52500
+70.5 BSWalkExpect given 4
+70.6 BSWalkExpect route 1
+70.8 BSUIKey M
+72.6 BSDrive -1 0 0 0.4
+73.4 BSWalkExpect ended hand
+73.5 BSWalkExpect route 0
+73.6 BSWhere
 
 # 6. A thing in the way is gone round: from the square, a way of one place whose straight line runs through
 # Dawnglade's notice board.
-43.5 BSDev goto -137500 52500 180
-48.0 BSWalkWay -141000 53100
-52.0 shot click_move_map_04_round_the_board
-58.0 BSWalkExpect ended arrived
-58.1 BSWalkExpect rounds 1
-58.2 BSWalkExpect near 200
+74.1 BSDev goto -137500 52500 180
+78.6 BSWalkWay -141000 53100
+82.6 shot click_move_map_04_round_the_board
+88.6 BSWalkExpect ended arrived
+88.7 BSWalkExpect rounds 1
+88.8 BSWalkExpect near 200
 
 # 7. Deep water ahead ends an order along a way: from the west bank of the river above the falls towards the east one.
-58.5 BSDev goto 71200 -45000 0
-63.0 BSWalkWay 74800 -45000
-70.0 BSWalkExpect ended water
-70.1 BSWhere
-70.3 shot click_move_map_05_at_the_river
+89.1 BSDev goto 71200 -45000 0
+93.6 BSWalkWay 74800 -45000
+100.6 BSWalkExpect ended water
+100.7 BSWhere
+100.9 shot click_move_map_05_at_the_river
 
 # 8. The windmill (stage 3), 220 m from the square: the road passes the guild hall's door, where a hero walking the
 # road's own line is stopped, and its last 89 m are open ground up the hill to a place inside the mill. The way is
 # searched cell by cell: he goes round, and stops at the mill's door.
-71.0 BSDev goto -137500 52500 180
-75.5 BSUIKey M
-76.5 BSUIMapClickAt -153000 47500
-77.0 BSWalkExpect given 6
-77.1 BSWalkExpect route 1
-77.2 BSWalkExpect searches 4
-77.6 BSUIKey M
-100.0 BSWhere
-100.2 shot click_move_map_06_round_the_guild_hall
-128.0 BSWalkExpect ended arrived
-128.1 BSWalkExpect near 100
-128.2 BSWalkExpect searches 5
-128.3 BSWhere
-128.5 shot click_move_map_07_at_the_windmill
-129.0 quit
+101.6 BSDev goto -137500 52500 180
+106.1 BSUIKey M
+107.1 BSUIMapClickAt -153000 47500
+107.6 BSWalkExpect given 7
+107.7 BSWalkExpect route 1
+107.8 BSWalkExpect searches 4
+108.2 BSUIKey M
+130.6 BSWhere
+130.8 shot click_move_map_06_round_the_guild_hall
+158.6 BSWalkExpect ended arrived
+158.7 BSWalkExpect near 100
+158.8 BSWalkExpect searches 5
+158.9 BSWhere
+159.1 shot click_move_map_07_at_the_windmill
+159.6 quit

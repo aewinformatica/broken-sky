@@ -163,7 +163,39 @@ bool UBSUISubsystem::OrderWalkAtMap(const FVector2f& Shown)
 	{
 		return false;
 	}
-	const FVector2f Goal = MapUVToWorld(GetMapView().ToUV(Shown));
+	return OrderWalkOnMap(MapUVToWorld(GetMapView().ToUV(Shown)), 0.f, TEXT("a click on the map"));
+}
+
+bool UBSUISubsystem::GetMapMarkPlace(int32 MarkIndex, FVector2f& Out) const
+{
+	if (!Model.Marks.IsValidIndex(MarkIndex) || !Model.bHasHero || !Model.TravelSign.IsNone() || !UBSKeyMap::IsClickToMove())
+	{
+		return false;
+	}
+	Out = Model.Marks[MarkIndex].World;
+	return true;
+}
+
+bool UBSUISubsystem::OrderWalkAtMark(const FVector2f& Place)
+{
+	// A mark is a person or a thing as often as a place: he stops a step short of it, and one who stands there
+	// already is given nothing to do and told nothing.
+	const float Short = 150.f;
+	const FVector2f Hero(static_cast<float>(Model.HeroLocation.X), static_cast<float>(Model.HeroLocation.Y));
+	if (!Model.bHasHero || FVector2f::Distance(Hero, Place) <= Short * 2.f)
+	{
+		return false;
+	}
+	return OrderWalkOnMap(Place, Short, TEXT("a click on a mark of the map"));
+}
+
+bool UBSUISubsystem::OrderWalkOnMap(const FVector2f& Goal, float Short, const TCHAR* What)
+{
+	IBSPlayerKeys* Player = Cast<IBSPlayerKeys>(GetPlayerController());
+	if (!Player || !Model.bHasHero || !Model.TravelSign.IsNone() || !UBSKeyMap::IsClickToMove())
+	{
+		return false;
+	}
 	const FVector2f Hero(static_cast<float>(Model.HeroLocation.X), static_cast<float>(Model.HeroLocation.Y));
 	TArray<FVector2f> Way;
 	TArray<FVector2D> Points;
@@ -174,6 +206,20 @@ bool UBSUISubsystem::OrderWalkAtMap(const FVector2f& Shown)
 	}
 	else
 	{
+		// Short of the goal: the way's end comes back along its last stretch; a last stretch no longer than that is left out.
+		if (Short > 0.f)
+		{
+			const FVector2f Before = Way[Way.Num() - 2];
+			const float Last = FVector2f::Distance(Before, Way.Last());
+			if (Last > Short + 1.f)
+			{
+				Way.Last() = Before + (Way.Last() - Before) * ((Last - Short) / Last);
+			}
+			else if (Way.Num() > 2)
+			{
+				Way.Pop();
+			}
+		}
 		// The way begins where he stands: the order is the places after that.
 		for (int32 Index = 1; Index < Way.Num(); ++Index)
 		{
@@ -181,7 +227,7 @@ bool UBSUISubsystem::OrderWalkAtMap(const FVector2f& Shown)
 		}
 		Player->OrderWalkAlong(Points, Why);
 	}
-	UE_LOG(LogBrokenSky, Display, TEXT("Interface: a click on the map at %.3f, %.3f of its picture, the world's %.0f, %.0f: %s"), Shown.X, Shown.Y, Goal.X, Goal.Y,
+	UE_LOG(LogBrokenSky, Display, TEXT("Interface: %s, the world's %.0f, %.0f: %s"), What, Goal.X, Goal.Y,
 		Why.IsEmpty() ? *FString::Printf(TEXT("a walk order along %d places"), Points.Num()) : *FString::Printf(TEXT("no walk order (%s)"), *Why));
 	if (Why.IsEmpty())
 	{
@@ -189,7 +235,7 @@ bool UBSUISubsystem::OrderWalkAtMap(const FVector2f& Shown)
 		return true;
 	}
 	// What he is doing now needs no words (dead, seated); no way there does.
-	if (!Why.StartsWith(TEXT("state")))
+	if (!Why.StartsWith(TEXT("state")) && !Why.StartsWith(TEXT("there")))
 	{
 		AddChatLine(BSLOC("No safe route"), TEXT("chat.system"), false);
 	}

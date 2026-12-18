@@ -609,10 +609,17 @@ FReply SBSMapWindow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointer
 		const FBox2f Picture = PictureRect(MyGeometry);
 		const int32 Found = Subsystem->FindMapMarkAt(PressedLocal - Picture.Min, FBSUIMapSigns::MapReach);
 		const bool bHadNote = Subsystem->GetPinnedMapMark() != nullptr;
+		FVector2f MarkPlace;
+		const bool bWalkToMark = Subsystem->GetMapMarkPlace(Found, MarkPlace);
 		Subsystem->ClickMap(Found);
-		// A click where no mark is: with "Click to move" on, the hero walks to that place along the roads. A click
-		// that took a pinned note away did that and no more.
-		if (Found == INDEX_NONE && !bHadNote)
+		// With "Click to move" on, the hero walks along the roads to the place clicked: to a mark, which keeps its own
+		// click too (its quest is followed, its note pinned or taken away), or to a place where no mark is. A click on
+		// such a place that took a pinned note away did that and no more.
+		if (bWalkToMark)
+		{
+			Subsystem->OrderWalkAtMark(MarkPlace);
+		}
+		else if (Found == INDEX_NONE && !bHadNote)
 		{
 			const FVector2f Size = Picture.GetSize();
 			Subsystem->OrderWalkAtMap((PressedLocal - Picture.Min) / FVector2f(FMath::Max(Size.X, 1.f), FMath::Max(Size.Y, 1.f)));

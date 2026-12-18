@@ -1158,6 +1158,13 @@ public:
 	 * False when no order was given; "No safe route" is said when there is no way.
 	 */
 	bool OrderWalkAtMap(const FVector2f& Shown);
+	/** With "Click to move" on and the map not a travel sign's: where this mark stands in the world (asked before the
+	 *  click is the mark's own, which may change the marks). False otherwise. */
+	bool GetMapMarkPlace(int32 MarkIndex, FVector2f& Out) const;
+	/** A left click on a mark of the map: the hero walks to it as to an empty place, and stops a step short of it. */
+	bool OrderWalkAtMark(const FVector2f& Place);
+	/** The walk order of both clicks: along the roads to Goal, its end Short centimetres before it. */
+	bool OrderWalkOnMap(const FVector2f& Goal, float Short, const TCHAR* What);
 	/** The way of such an order that is left, from where the hero stands: for the map and the minimap. Empty: none. */
 	void GetWalkRoute(TArray<FVector2f>& Out) const;
 

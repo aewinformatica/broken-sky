@@ -394,7 +394,7 @@
  "Click to move": "クリックで移動",
  "Click to move: a left click on the ground walks there": "クリックで移動：地面を左クリックするとそこへ歩く",
  "A left click on open ground walks your hero there in a straight line.": "開けた地面を左クリックすると、英雄がそこまでまっすぐ歩きます。",
- "A left click on an empty place of the map walks him there along the roads.": "マップの何もない場所を左クリックすると、道に沿ってそこまで歩きます。",
+ "A left click on the map, on a mark or an empty place, walks him there along the roads.": "マップのマークや何もない場所を左クリックすると、道に沿ってそこまで歩きます。",
  "Any movement key, or steering with the right mouse button, stops him.": "移動キーを押すか、右マウスボタンで向きを操作すると止まります。",
  "Aiming": "狙い方",
  "Classic: with a target": "クラシック：ターゲット必須",
